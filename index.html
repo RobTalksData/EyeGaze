@@ -1,235 +1,8 @@
 html
-<!DOCTYPE html>
-<html lang="en" class="dark">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>GazeTrack Studio — Eye Tracking &amp; Heatmap Prototype</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
-          colors: {
-            surface: {
-              950: '#090b10',
-              900: '#0f131c',
-              800: '#161c29',
-              700: '#20293b'
-            }
-          }
-        }
-      }
-    };
-  </script>
-  <style>
-    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-    html, body {
-      margin: 0;
-      padding: 0;
-      background-color: #090b10;
-      color: #f1f5f9;
-      font-family: 'Inter', system-ui, sans-serif;
-      overscroll-behavior: none;
-    }
-    @keyframes pulseRing {
-      0% { transform: translate(-50%, -50%) scale(0.95); opacity: 0.9; }
-      70% { transform: translate(-50%, -50%) scale(1.65); opacity: 0; }
-      100% { transform: translate(-50%, -50%) scale(1.65); opacity: 0; }
-    }
-    .cal-pulse::after {
-      content: '';
-      position: absolute;
-      left: 50%;
-      top: 50%;
-      width: 100%;
-      height: 100%;
-      border-radius: 9999px;
-      border: 2px solid #38bdf8;
-      animation: pulseRing 1.4s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
-      pointer-events: none;
-    }
-    input[type="range"] {
-      accent-color: #38bdf8;
-    }
-    /* Direct visible video styling inside Setup preview */
-    #webcam.video-preview-mode {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      transform: scaleX(-1);
-      display: block;
-    }
-    /* Docked PiP mode across Calibration / Verification / Study so Android never suspends decoding */
-    #webcam.video-pip-mode {
-      position: fixed;
-      width: 72px;
-      height: 96px;
-      bottom: 12px;
-      left: 12px;
-      opacity: 0.35;
-      border-radius: 8px;
-      object-fit: cover;
-      transform: scaleX(-1);
-      pointer-events: none;
-      z-index: 60;
-      border: 1px solid rgba(148, 163, 184, 0.35);
-      display: block;
-    }
-  </style>
-</head>
-<body class="min-h-screen bg-surface-950 text-slate-100 selection:bg-sky-500/30">
-
-  <!-- Toast Notification Container -->
-  <div id="toast-container" class="fixed top-4 right-4 z-[120] flex flex-col gap-2 max-w-sm pointer-events-none"></div>
-
-  <!-- Live Gaze Cursor Overlay -->
-  <div id="live-gaze-dot" class="cal-pulse fixed top-0 left-0 z-[90] w-7 h-7 -ml-3.5 -mt-3.5 rounded-full border-2 border-sky-300 bg-sky-400/45 shadow-[0_0_20px_rgba(56,189,248,0.9)] pointer-events-none hidden transition-transform duration-75"></div>
-
-  <!-- Floating On-Screen Debug Log Button & Drawer -->
-  <div class="fixed bottom-4 right-4 z-[110] flex flex-col items-end gap-2">
-    <div id="debug-drawer" class="hidden w-[92vw] max-w-md bg-surface-900/95 backdrop-blur-md border border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col">
-      <div class="px-3.5 py-2.5 bg-surface-800 border-b border-slate-700 flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
-          <span class="w-2 h-2 rounded-full bg-sky-400"></span>
-          <span class="text-xs font-semibold text-slate-100">Debug Log</span>
-          <span id="debug-delegate-pill" class="px-1.5 py-0.5 rounded bg-slate-900 text-[10px] font-mono text-slate-400">--</span>
-        </div>
-        <div class="flex items-center gap-1.5">
-          <button id="btn-copy-log" class="px-2 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-[11px] font-medium text-slate-100 transition">Copy</button>
-          <button id="btn-clear-log" class="px-2 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-[11px] font-medium text-slate-300 transition">Clear</button>
-          <button id="btn-close-log" class="px-2 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-[11px] font-medium text-slate-300 transition">&times;</button>
-        </div>
-      </div>
-      <div id="debug-log-list" class="p-3 max-h-64 overflow-y-auto font-mono text-[11px] leading-relaxed space-y-1 bg-surface-950/90"></div>
-    </div>
-    <button id="btn-toggle-debug" class="px-3.5 py-2 rounded-full bg-surface-800/95 hover:bg-surface-700 border border-slate-700 shadow-xl text-xs font-medium text-slate-200 flex items-center gap-2 backdrop-blur transition">
-      <svg class="w-3.5 h-3.5 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
-      <span>Debug Log</span>
-      <span id="debug-count-badge" class="px-1.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 text-[10px] font-mono">0</span>
-    </button>
-  </div>
-
-  <!-- ===================================================================== -->
-  <!-- VIEW 1: SETUP SCREEN                                                  -->
-  <!-- ===================================================================== -->
-  <main id="view-setup" class="max-w-6xl mx-auto px-4 py-6 sm:py-10 pb-20">
-    <!-- Header -->
-    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6 sm:mb-8">
-      <div>
-        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-500/10 border border-sky-500/20 text-sky-400 text-xs font-medium mb-2">
-          <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span>
-          MediaPipe FaceLandmarker &bull; On-Device
-        </div>
-        <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-white">GazeTrack Studio</h1>
-        <p class="text-sm text-slate-400 mt-1">Webcam eye-tracking prototype with timed image sequencing &amp; gaze heatmap analytics.</p>
-      </div>
-      <div class="flex items-center gap-3">
-        <label class="inline-flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-surface-800 border border-slate-700/70 cursor-pointer select-none hover:border-slate-600 transition">
-          <input id="toggle-sim-mode" type="checkbox" class="w-4 h-4 rounded accent-sky-400" />
-          <span class="text-xs sm:text-sm font-medium text-slate-200">Mouse/Touch Simulation</span>
-        </label>
-      </div>
-    </header>
-
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <!-- Left Column: Camera Preview & Study Settings -->
-      <section class="lg:col-span-5 flex flex-col gap-6">
-        <!-- Camera Card -->
-        <div class="bg-surface-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl">
-          <div class="flex items-center justify-between gap-2 mb-3">
-            <h2 class="text-sm font-semibold text-slate-200">Tracking Sensor</h2>
-            <span id="diag-fps-pill" class="text-[11px] font-mono text-slate-400">-- FPS</span>
-          </div>
-
-          <!-- 3 Clear Live Status Pills -->
-          <div class="flex flex-wrap gap-2 mb-3">
-            <span id="pill-camera" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700">
-              <span id="dot-camera" class="w-2 h-2 rounded-full bg-slate-500"></span>
-              <span id="txt-camera">Camera Off</span>
-            </span>
-            <span id="pill-ai" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700">
-              <span id="dot-ai" class="w-2 h-2 rounded-full bg-slate-500"></span>
-              <span id="txt-ai">AI Idle</span>
-            </span>
-            <span id="pill-face" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700">
-              <span id="dot-face" class="w-2 h-2 rounded-full bg-slate-500"></span>
-              <span id="txt-face">No Face</span>
-            </span>
-          </div>
-
-          <!-- Direct Visible Video Preview Container -->
-          <div id="camera-preview-slot" class="relative w-full aspect-[4/3] bg-surface-950 rounded-xl overflow-hidden border border-slate-800 flex items-center justify-center">
-            <!-- Direct Visible <video> Element -->
-            <video id="webcam" autoplay playsinline webkit-playsinline muted class="video-preview-mode"></video>
-
-            <!-- Transparent Landmark Overlay Canvas -->
-            <canvas id="faceOverlay" class="absolute inset-0 w-full h-full pointer-events-none z-10"></canvas>
-
-            <!-- Prominent User-Gesture Enable Camera Overlay -->
-            <div id="enable-cam-overlay" class="absolute inset-0 z-20 flex flex-col items-center justify-center bg-surface-950/90 text-center p-5">
-              <div class="w-12 h-12 rounded-2xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 mb-3">
-                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
-              </div>
-              <p class="text-sm font-semibold text-white mb-1">Camera Ready to Enable</p>
-              <p class="text-xs text-slate-400 mb-4 max-w-xs">Tap below to start the front camera and load on-device iris tracking.</p>
-              <button id="btn-enable-camera" class="px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 active:scale-[0.98] text-slate-950 font-semibold text-sm shadow-lg shadow-sky-500/20 transition">
-                Enable Camera
-              </button>
-            </div>
-
-            <!-- Simulation Mode Overlay -->
-            <div id="sim-preview-overlay" class="hidden absolute inset-0 z-20 flex flex-col items-center justify-center bg-surface-950/95 text-center p-4">
-              <div class="w-12 h-12 rounded-2xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 mb-3">
-                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5" /></svg>
-              </div>
-              <p class="text-sm font-medium text-white">Simulation Mode Active</p>
-              <p class="text-xs text-slate-400 mt-1 max-w-xs">Move your mouse or drag on touchscreens to simulate live gaze during calibration and viewing.</p>
-            </div>
-
-            <!-- Camera Error Overlay -->
-            <div id="cam-error-overlay" class="hidden absolute inset-0 z-30 flex flex-col items-center justify-center bg-surface-950/95 text-center p-5">
-              <p id="cam-error-msg" class="text-xs sm:text-sm text-rose-300 font-medium mb-3">Camera unavailable or permission denied.</p>
-              <div class="flex flex-wrap justify-center gap-2">
-                <button id="btn-retry-cam" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-white transition">Retry Camera</button>
-                <button id="btn-enable-sim" class="px-3.5 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-xs font-semibold text-slate-950 transition">Use Simulation Mode</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Force CPU Mode Toggle -->
-          <div class="mt-3 pt-3 border-t border-slate-800/80 flex items-center justify-between gap-2">
-            <label class="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
-              <input id="toggle-force-cpu" type="checkbox" class="w-4 h-4 rounded accent-sky-400" />
-              <span>Force CPU Mode <span class="text-slate-500">(recommended on mobile)</span></span>
-            </label>
-            <span id="delegate-status-label" class="text-[11px] font-mono text-slate-400">CPU</span>
-          </div>
-        </div>
-
-        <!-- Settings Card -->
-        <div class="bg-surface-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl flex flex-col gap-4">
-          <h2 class="text-sm font-semibold text-slate-200">Session Settings</h2>
-
-          <div>
-            <div class="flex justify-between text-xs mb-1.5">
-              <label for="setting-duration" class="text-slate-300 font-medium">Seconds per Image</label>
-              <span id="setting-duration-val" class="text-sky-400 font-semibold">10s</span>
-            </div>
-            <input id="setting-duration" type="range" min="3" max="30" value="10" class="w-full cursor-pointer" />
-            <div class="flex justify-between text-[11px] text-slate-500 mt-0.5">
-              <span>3s</span><span>10s (default)</span><span>30s</span>
-            </div>
-          </div>
-
+<!-- ... existing code ... -->
           <label class="flex items-center justify-between gap-3 py-1 cursor-pointer">
-            <span class="text-xs sm:text-sm text-slate-300">Hide live gaze dot during recording</span>
-            <input id="setting-hide-dot" type="checkbox" checked class="w-4 h-4 rounded accent-sky-400" />
+            <span class="text-xs sm:text-sm text-slate-300">Show live gaze dot during recording</span>
+            <input id="setting-show-dot" type="checkbox" checked class="w-4 h-4 rounded accent-sky-400" />
           </label>
 
           <label class="flex items-center justify-between gap-3 py-1 cursor-pointer">
@@ -237,354 +10,80 @@ html
             <input id="setting-fixation-cross" type="checkbox" checked class="w-4 h-4 rounded accent-sky-400" />
           </label>
 
+          <label class="flex items-center justify-between gap-3 py-1 cursor-pointer">
+            <span class="text-xs sm:text-sm text-slate-300">Fullscreen during test <span class="text-slate-500">(locks viewport)</span></span>
+            <input id="setting-fullscreen" type="checkbox" checked class="w-4 h-4 rounded accent-sky-400" />
+          </label>
+
           <button id="btn-start-calibration" disabled class="mt-2 w-full py-3.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed active:scale-[0.99] text-slate-950 font-semibold text-sm shadow-lg shadow-sky-500/20 disabled:shadow-none transition flex items-center justify-center gap-2">
-            <span id="btn-start-cal-label">Enable Camera to Start</span>
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" /></svg>
-          </button>
-        </div>
-      </section>
-
-      <!-- Right Column: Stimulus Image Manager -->
-      <section class="lg:col-span-7 bg-surface-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl flex flex-col">
-        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-          <div>
-            <h2 class="text-sm font-semibold text-slate-200">Stimulus Images (<span id="stim-count">3</span>)</h2>
-            <p class="text-xs text-slate-400 mt-0.5">Each image is shown in sequence for the configured duration.</p>
-          </div>
-          <div class="flex items-center gap-2">
-            <label class="px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 border border-slate-700 text-xs font-medium text-slate-200 cursor-pointer transition inline-flex items-center gap-1.5">
-              <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
-              <span>Upload Images</span>
-              <input id="input-upload-images" type="file" accept="image/png,image/jpeg,image/webp" multiple class="hidden" />
-            </label>
-            <button id="btn-reset-stimuli" class="px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 border border-slate-700 text-xs font-medium text-slate-300 transition">
-              Reset Defaults
-            </button>
-          </div>
-        </div>
-
-        <div id="stimuli-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-4 flex-1 content-start"></div>
-      </section>
-    </div>
-  </main>
-
+<!-- ... existing code ... -->
   <!-- ===================================================================== -->
   <!-- VIEW 2: 9-POINT CALIBRATION STAGE                                     -->
   <!-- ===================================================================== -->
   <section id="view-calibration" class="hidden fixed inset-0 z-50 bg-surface-950 select-none">
-    <div class="absolute top-4 left-1/2 -translate-x-1/2 z-10 w-[92%] max-w-lg bg-surface-900/90 backdrop-blur border border-slate-800 rounded-2xl px-4 py-3 text-center shadow-2xl">
-      <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
-        <span class="font-semibold text-sky-400">9-Point Calibration</span>
-        <span id="cal-progress-text" class="font-mono text-slate-200">Point 1 / 9</span>
+    <!-- Compact Centered Floating HUD (dead space between top & middle rows) -->
+    <div class="fixed top-[28%] left-1/2 -translate-x-1/2 z-40 w-[86%] max-w-xs bg-surface-900/90 backdrop-blur-md border border-slate-800 rounded-2xl px-3.5 py-2.5 shadow-2xl pointer-events-none">
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="w-2 h-2 rounded-full bg-sky-400 shrink-0"></span>
+          <span id="cal-progress-text" class="text-xs font-mono font-semibold text-slate-100 whitespace-nowrap">Point 1 / 9</span>
+        </div>
+        <button id="btn-cancel-calibration" class="pointer-events-auto shrink-0 px-2.5 py-1 rounded-lg bg-surface-800 hover:bg-surface-700 border border-slate-700 text-[11px] font-medium text-slate-300 transition">
+          Cancel
+        </button>
       </div>
-      <p id="cal-instruction" class="text-xs sm:text-sm text-slate-200">
-        Keep your head steady, look directly at the pulsing dot, and <strong>click or tap</strong> it.
-      </p>
-      <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden mt-2.5">
+      <div class="w-full h-1 bg-slate-800 rounded-full overflow-hidden mt-2">
         <div id="cal-progress-bar" class="h-full bg-sky-400 transition-all duration-300" style="width: 0%"></div>
       </div>
+      <p id="cal-instruction" class="text-[11px] sm:text-xs text-slate-300 text-center mt-2 leading-snug transition-opacity duration-500">
+        Keep your head steady, look directly at the pulsing dot, and <strong>tap it</strong>.
+      </p>
     </div>
 
-    <button id="btn-cancel-calibration" class="absolute top-4 right-4 z-20 px-3 py-1.5 rounded-xl bg-surface-800/80 hover:bg-surface-700 border border-slate-700 text-xs text-slate-300 transition">
-      Cancel
-    </button>
-
-    <button id="cal-target" aria-label="Calibration Target" class="cal-pulse absolute w-12 h-12 -ml-6 -mt-6 rounded-full bg-sky-500/25 border-2 border-sky-400 flex items-center justify-center cursor-pointer focus:outline-none transition-all duration-300">
-      <span id="cal-target-core" class="w-3.5 h-3.5 rounded-full bg-sky-400 shadow-[0_0_12px_#38bdf8] transition-transform"></span>
+    <!-- High-Z Calibration Target with Generous 56x56px Mobile Tap Area -->
+    <button id="cal-target" aria-label="Calibration Target" class="fixed z-[60] w-14 h-14 -ml-7 -mt-7 rounded-full flex items-center justify-center cursor-pointer focus:outline-none transition-all duration-300 bg-transparent">
+      <span class="cal-pulse relative w-9 h-9 rounded-full bg-sky-500/25 border-2 border-sky-400 flex items-center justify-center pointer-events-none">
+        <span id="cal-target-core" class="w-3.5 h-3.5 rounded-full bg-sky-400 shadow-[0_0_12px_#38bdf8] transition-transform"></span>
+      </span>
     </button>
   </section>
 
   <!-- ===================================================================== -->
   <!-- VIEW 3: CALIBRATION VERIFICATION STAGE                                -->
-  <!-- ===================================================================== -->
-  <section id="view-cal-test" class="hidden fixed inset-0 z-50 bg-surface-950/95 select-none overflow-hidden">
-    <!-- Dashed Approximate Stimulus Frame -->
-    <div class="pointer-events-none absolute inset-0 flex items-center justify-center p-6 sm:p-14">
-      <div class="w-full max-w-4xl aspect-[16/10] border-2 border-dashed border-slate-700/80 rounded-2xl flex items-end justify-center pb-3">
-        <span class="text-[11px] uppercase tracking-wider text-slate-500 font-medium">Approximate Stimulus Frame</span>
-      </div>
-    </div>
-
-    <!-- 5 Static Reference Targets -->
-    <div class="pointer-events-none absolute left-[12%] top-[16%] -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1">
-      <div class="w-5 h-5 rounded-full border-2 border-emerald-400/80 bg-emerald-400/20 flex items-center justify-center"><span class="w-1.5 h-1.5 rounded-full bg-emerald-300"></span></div>
-      <span class="text-[10px] font-mono text-slate-400">TL</span>
-    </div>
-    <div class="pointer-events-none absolute left-[88%] top-[16%] -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1">
-      <div class="w-5 h-5 rounded-full border-2 border-emerald-400/80 bg-emerald-400/20 flex items-center justify-center"><span class="w-1.5 h-1.5 rounded-full bg-emerald-300"></span></div>
-      <span class="text-[10px] font-mono text-slate-400">TR</span>
-    </div>
-    <div class="pointer-events-none absolute left-[50%] top-[50%] -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1">
-      <div class="w-6 h-6 rounded-full border-2 border-sky-400/90 bg-sky-400/20 flex items-center justify-center"><span class="w-2 h-2 rounded-full bg-sky-300"></span></div>
-      <span class="text-[10px] font-mono text-sky-300">CENTER</span>
-    </div>
-    <div class="pointer-events-none absolute left-[12%] top-[84%] -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1">
-      <div class="w-5 h-5 rounded-full border-2 border-emerald-400/80 bg-emerald-400/20 flex items-center justify-center"><span class="w-1.5 h-1.5 rounded-full bg-emerald-300"></span></div>
-      <span class="text-[10px] font-mono text-slate-400">BL</span>
-    </div>
-    <div class="pointer-events-none absolute left-[88%] top-[84%] -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1">
-      <div class="w-5 h-5 rounded-full border-2 border-emerald-400/80 bg-emerald-400/20 flex items-center justify-center"><span class="w-1.5 h-1.5 rounded-full bg-emerald-300"></span></div>
-      <span class="text-[10px] font-mono text-slate-400">BR</span>
-    </div>
-
-    <!-- Compact Verification HUD -->
-    <div class="absolute top-4 left-1/2 -translate-x-1/2 z-20 w-[94%] max-w-xl bg-surface-900/90 backdrop-blur-md border border-slate-700/80 rounded-2xl p-3.5 sm:p-4 shadow-2xl">
-      <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <div class="flex items-center gap-2">
-          <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
-          <h2 class="text-sm font-bold text-white">Verify Calibration</h2>
-        </div>
-        <div class="flex items-center gap-2 font-mono text-[11px]">
-          <span id="verify-live-coords" class="px-2 py-0.5 rounded-lg bg-surface-950 border border-slate-800 text-sky-300">x: --, y: --</span>
-          <span id="verify-rmse-badge" class="px-2 py-0.5 rounded-lg bg-surface-950 border border-slate-800 text-emerald-300">RMSE: --</span>
-        </div>
-      </div>
-      <p class="text-xs text-slate-400 mb-3">
-        Look at the 4 corners and center target to confirm the blue gaze dot tracks horizontally &amp; vertically.
-      </p>
-      <div class="grid grid-cols-2 gap-2.5">
-        <button id="btn-recalibrate" class="py-2.5 px-3 rounded-xl bg-surface-800 hover:bg-surface-700 border border-slate-700 text-xs sm:text-sm font-medium text-slate-200 transition">
-          Recalibrate
-        </button>
-        <button id="btn-begin-study" class="py-2.5 px-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-xs sm:text-sm font-semibold text-slate-950 shadow-lg shadow-sky-500/20 transition">
-          Start Image Sequence
-        </button>
-      </div>
-    </div>
-  </section>
-
+<!-- ... existing code ... -->
   <!-- ===================================================================== -->
   <!-- VIEW 4: IMAGE VIEWING STAGE                                           -->
   <!-- ===================================================================== -->
   <section id="view-study" class="hidden fixed inset-0 z-50 bg-black flex flex-col select-none">
-    <div class="w-full bg-surface-950/90 border-b border-slate-800/80 px-4 py-2.5 flex items-center justify-between gap-4 z-20">
-      <div class="flex items-center gap-3">
-        <span id="study-img-counter" class="text-xs sm:text-sm font-semibold text-slate-200">Image 1 of 3</span>
+    <div class="w-full bg-surface-950/90 border-b border-slate-800/80 px-3 sm:px-4 py-2 flex items-center justify-between gap-2 sm:gap-4 z-20">
+      <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+        <span id="study-img-counter" class="text-xs sm:text-sm font-semibold text-slate-200 whitespace-nowrap">Image 1 of 3</span>
         <span id="study-img-title" class="hidden sm:inline text-xs text-slate-400 truncate max-w-xs"></span>
       </div>
-      <div class="flex items-center gap-3">
-        <span id="study-timer" class="font-mono text-sm font-semibold text-sky-400 tabular-nums">10.0s</span>
+      <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+        <button id="btn-toggle-study-dot" class="px-2.5 py-1 rounded-full bg-sky-500/20 border border-sky-400/50 text-[11px] font-medium text-sky-300 transition whitespace-nowrap">
+          Gaze Dot: ON
+        </button>
+        <span id="study-timer" class="font-mono text-xs sm:text-sm font-semibold text-sky-400 tabular-nums">10.0s</span>
         <button id="btn-abort-study" class="px-2.5 py-1 rounded-lg bg-surface-800 hover:bg-rose-500/20 hover:text-rose-300 border border-slate-700 text-xs text-slate-300 transition">
           End
         </button>
       </div>
     </div>
     <div class="w-full h-1 bg-slate-900 z-20">
-      <div id="study-progress-bar" class="h-full bg-sky-400 transition-none" style="width: 0%"></div>
-    </div>
-
-    <div class="relative flex-1 w-full h-full flex items-center justify-center p-2 sm:p-6 overflow-hidden">
-      <img id="study-stimulus-img" alt="Stimulus" class="max-w-full max-h-full object-contain rounded-lg shadow-2xl select-none pointer-events-none" />
-      <div id="fixation-cross-overlay" class="hidden absolute inset-0 bg-surface-950 flex flex-col items-center justify-center z-30">
-        <div class="text-5xl sm:text-6xl font-light text-slate-200 leading-none">+</div>
-        <p class="text-xs text-slate-500 mt-4 tracking-wide uppercase">Focus on center</p>
-      </div>
-    </div>
-  </section>
-
-  <!-- ===================================================================== -->
-  <!-- VIEW 5: RESULTS & HEATMAP BREAKDOWN DASHBOARD                         -->
-  <!-- ===================================================================== -->
-  <main id="view-results" class="hidden max-w-6xl mx-auto px-4 py-6 sm:py-10 pb-20">
-    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
-      <div>
-        <h1 class="text-2xl sm:text-3xl font-bold text-white">Gaze Heatmap Breakdown</h1>
-        <p class="text-sm text-slate-400 mt-1">Post-session spatial attention analysis and fixation scanpaths.</p>
-      </div>
-      <div class="flex flex-wrap items-center gap-2.5">
-        <button id="btn-export-csv" class="px-4 py-2.5 rounded-xl bg-surface-800 hover:bg-surface-700 border border-slate-700 text-xs sm:text-sm font-medium text-slate-200 transition inline-flex items-center gap-2">
-          <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
-          Export Raw CSV
-        </button>
-        <button id="btn-new-session" class="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-xs sm:text-sm font-semibold text-slate-950 shadow-lg shadow-sky-500/20 transition">
-          Run New Session
-        </button>
-      </div>
-    </header>
-
-    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
-      <div class="bg-surface-900 border border-slate-800 rounded-2xl p-4">
-        <div class="text-xs text-slate-400">Images Completed</div>
-        <div id="sum-images" class="text-2xl font-bold text-white mt-1">0</div>
-      </div>
-      <div class="bg-surface-900 border border-slate-800 rounded-2xl p-4">
-        <div class="text-xs text-slate-400">Total Valid Samples</div>
-        <div id="sum-samples" class="text-2xl font-bold text-white mt-1">0</div>
-      </div>
-      <div class="bg-surface-900 border border-slate-800 rounded-2xl p-4">
-        <div class="text-xs text-slate-400">On-Image Attention</div>
-        <div id="sum-attention" class="text-2xl font-bold text-emerald-400 mt-1">0%</div>
-      </div>
-      <div class="bg-surface-900 border border-slate-800 rounded-2xl p-4">
-        <div class="text-xs text-slate-400">Avg Sampling Rate</div>
-        <div id="sum-hz" class="text-2xl font-bold text-sky-400 mt-1">0 Hz</div>
-      </div>
-    </section>
-
-    <div id="results-tabs" class="flex items-center gap-2 overflow-x-auto pb-2 mb-4"></div>
-
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <div class="lg:col-span-8 bg-surface-900 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col gap-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="active-result-title" class="text-sm sm:text-base font-semibold text-white">Stimulus 1</h2>
-          <button id="btn-download-png" class="px-3 py-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 border border-slate-700 text-xs font-medium text-sky-400 transition inline-flex items-center gap-1.5">
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
-            Download Heatmap PNG
-          </button>
-        </div>
-
-        <div class="relative w-full bg-surface-950 rounded-xl overflow-hidden border border-slate-800 flex items-center justify-center min-h-[260px]">
-          <canvas id="result-canvas" class="max-w-full max-h-[65vh] w-auto h-auto block"></canvas>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-800/80">
-          <div class="flex flex-wrap items-center gap-4">
-            <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-300 cursor-pointer">
-              <input id="ctrl-show-heatmap" type="checkbox" checked class="w-4 h-4 rounded accent-sky-400" />
-              Heatmap
-            </label>
-            <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-300 cursor-pointer">
-              <input id="ctrl-show-scanpath" type="checkbox" class="w-4 h-4 rounded accent-sky-400" />
-              Scanpath
-            </label>
-            <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-300 cursor-pointer">
-              <input id="ctrl-show-raw" type="checkbox" class="w-4 h-4 rounded accent-sky-400" />
-              Raw Points
-            </label>
-            <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-300 cursor-pointer">
-              <input id="ctrl-clamp-offimage" type="checkbox" class="w-4 h-4 rounded accent-sky-400" />
-              Clamp Off-Image Points
-            </label>
-          </div>
-          <div class="grid grid-cols-2 gap-4">
-            <div>
-              <div class="flex justify-between text-[11px] text-slate-400 mb-1">
-                <span>Radius</span><span id="ctrl-radius-val">42px</span>
-              </div>
-              <input id="ctrl-radius" type="range" min="15" max="90" value="42" class="w-full" />
-            </div>
-            <div>
-              <div class="flex justify-between text-[11px] text-slate-400 mb-1">
-                <span>Opacity</span><span id="ctrl-opacity-val">75%</span>
-              </div>
-              <input id="ctrl-opacity" type="range" min="20" max="100" value="75" class="w-full" />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <aside class="lg:col-span-4 bg-surface-900 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col gap-5">
-        <h3 class="text-sm font-semibold text-slate-200">Image Analytics</h3>
-
-        <div class="grid grid-cols-2 gap-3">
-          <div class="bg-surface-950 border border-slate-800 rounded-xl p-3">
-            <div class="text-[11px] text-slate-400">On-Image Time</div>
-            <div id="stat-on-time" class="text-lg font-bold text-white mt-0.5">0.0s</div>
-            <div id="stat-on-pct" class="text-xs text-emerald-400">0% of samples</div>
-          </div>
-          <div class="bg-surface-950 border border-slate-800 rounded-xl p-3">
-            <div class="text-[11px] text-slate-400">First Fixation</div>
-            <div id="stat-first-quad" class="text-base font-bold text-sky-400 mt-1">--</div>
-            <div id="stat-fix-count" class="text-xs text-slate-400">0 clusters</div>
-          </div>
-        </div>
-
-        <div>
-          <h4 class="text-xs font-semibold text-slate-300 uppercase tracking-wider mb-3">Quadrant Attention</h4>
-          <div class="flex flex-col gap-3">
-            <div>
-              <div class="flex justify-between text-xs mb-1">
-                <span class="text-slate-300">Top-Left</span>
-                <span id="quad-tl-val" class="font-mono text-slate-200">0%</span>
-              </div>
-              <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
-                <div id="quad-tl-bar" class="h-full bg-sky-400 rounded-full transition-all duration-300" style="width: 0%"></div>
-              </div>
-            </div>
-            <div>
-              <div class="flex justify-between text-xs mb-1">
-                <span class="text-slate-300">Top-Right</span>
-                <span id="quad-tr-val" class="font-mono text-slate-200">0%</span>
-              </div>
-              <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
-                <div id="quad-tr-bar" class="h-full bg-indigo-400 rounded-full transition-all duration-300" style="width: 0%"></div>
-              </div>
-            </div>
-            <div>
-              <div class="flex justify-between text-xs mb-1">
-                <span class="text-slate-300">Bottom-Left</span>
-                <span id="quad-bl-val" class="font-mono text-slate-200">0%</span>
-              </div>
-              <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
-                <div id="quad-bl-bar" class="h-full bg-amber-400 rounded-full transition-all duration-300" style="width: 0%"></div>
-              </div>
-            </div>
-            <div>
-              <div class="flex justify-between text-xs mb-1">
-                <span class="text-slate-300">Bottom-Right</span>
-                <span id="quad-br-val" class="font-mono text-slate-200">0%</span>
-              </div>
-              <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
-                <div id="quad-br-bar" class="h-full bg-rose-400 rounded-full transition-all duration-300" style="width: 0%"></div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="mt-auto pt-4 border-t border-slate-800/80">
-          <div class="text-[11px] text-slate-400 mb-1.5">Attention Density</div>
-          <div class="h-2.5 w-full rounded-full" style="background: linear-gradient(90deg, rgba(0,0,255,0.6) 0%, #06b6d4 25%, #22c55e 50%, #eab308 75%, #ef4444 100%);"></div>
-          <div class="flex justify-between text-[10px] text-slate-500 mt-1">
-            <span>Low</span><span>Medium</span><span>High Focus</span>
-          </div>
-        </div>
-      </aside>
-    </div>
-  </main>
-
-  <!-- ===================================================================== -->
-  <!-- APPLICATION LOGIC (ES MODULE)                                         -->
-  <!-- ===================================================================== -->
-  <script type="module">
-    import { FilesetResolver, FaceLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm';
-
-    // =========================================================================
-    // 1. GLOBAL STATE
-    // =========================================================================
-    const isLikelyMobile = ('ontouchstart' in window) || navigator.maxTouchPoints > 0 || window.innerWidth < 1024;
-
-    const state = {
-      view: 'setup', // 'setup' | 'calibration' | 'calTest' | 'study' | 'results'
-      simMode: false,
-      forceCpu: isLikelyMobile,
-      activeDelegate: null,
-      cameraLive: false,
-      aiReady: false,
-      isInitializing: false,
-      faceLandmarker: null,
-      videoStream: null,
-      rafId: null,
-
-      // Tracking runtime
-      lastInferTime: 0,
-      lastVideoTime: -1,
-      lastDetectTs: 0,
-      inferenceLogCount: 0,
-      fps: 0,
-      latestFeatures: null,
-      faceDetected: false,
-      isBlinking: false,
+<!-- ... existing code ... -->
       pointerNorm: { x: 0.5, y: 0.5 },
       debugLogs: [],
 
-      // 9-point Calibration
+      // 9-point Calibration (mobile-safe 3x3 grid above corner PiP & Debug Log)
       calPoints: [
-        { x: 0.10, y: 0.12 }, { x: 0.50, y: 0.12 }, { x: 0.90, y: 0.12 },
-        { x: 0.10, y: 0.50 }, { x: 0.50, y: 0.50 }, { x: 0.90, y: 0.50 },
-        { x: 0.10, y: 0.88 }, { x: 0.50, y: 0.88 }, { x: 0.90, y: 0.88 }
+        { x: 0.12, y: 0.12 }, { x: 0.50, y: 0.12 }, { x: 0.88, y: 0.12 },
+        { x: 0.12, y: 0.48 }, { x: 0.50, y: 0.48 }, { x: 0.88, y: 0.48 },
+        { x: 0.12, y: 0.78 }, { x: 0.50, y: 0.78 }, { x: 0.88, y: 0.78 }
       ],
       calIndex: 0,
       calSamples: [],
+      calInstructionTimer: null,
       isCapturingBurst: false,
       calScaler: null,
       calStats: null,
@@ -598,60 +97,18 @@ html
       // Stimuli & Study Settings
       stimuli: [],
       durationSec: 10,
-      hideDotDuringStudy: true,
+      showDotDuringStudy: true,
       useFixationCross: true,
+      useFullscreen: true,
 
       // Study Recording
-      studyIndex: 0,
-      studyActive: false,
-      studyPhase: 'idle', // 'fixation' | 'viewing'
-      studyPhaseStart: 0,
-      sessionData: [],
-      activeResultIdx: 0
-    };
-
-    // =========================================================================
-    // 2. DOM REFERENCES
-    // =========================================================================
-    const els = {
-      views: {
-        setup: document.getElementById('view-setup'),
-        calibration: document.getElementById('view-calibration'),
-        calTest: document.getElementById('view-cal-test'),
-        study: document.getElementById('view-study'),
-        results: document.getElementById('view-results')
-      },
-      toastContainer: document.getElementById('toast-container'),
-      liveGazeDot: document.getElementById('live-gaze-dot'),
-
-      cameraPreviewSlot: document.getElementById('camera-preview-slot'),
-      video: document.getElementById('webcam'),
-      faceOverlay: document.getElementById('faceOverlay'),
-      enableCamOverlay: document.getElementById('enable-cam-overlay'),
-      simPreviewOverlay: document.getElementById('sim-preview-overlay'),
-      camErrorOverlay: document.getElementById('cam-error-overlay'),
-      camErrorMsg: document.getElementById('cam-error-msg'),
-
-      diagFpsPill: document.getElementById('diag-fps-pill'),
-      dotCamera: document.getElementById('dot-camera'),
-      txtCamera: document.getElementById('txt-camera'),
-      dotAi: document.getElementById('dot-ai'),
-      txtAi: document.getElementById('txt-ai'),
-      dotFace: document.getElementById('dot-face'),
-      txtFace: document.getElementById('txt-face'),
-
-      toggleForceCpu: document.getElementById('toggle-force-cpu'),
-      delegateStatusLabel: document.getElementById('delegate-status-label'),
-      debugDrawer: document.getElementById('debug-drawer'),
-      debugLogList: document.getElementById('debug-log-list'),
-      debugCountBadge: document.getElementById('debug-count-badge'),
-      debugDelegatePill: document.getElementById('debug-delegate-pill'),
-
+<!-- ... existing code ... -->
       toggleSimMode: document.getElementById('toggle-sim-mode'),
       settingDuration: document.getElementById('setting-duration'),
       settingDurationVal: document.getElementById('setting-duration-val'),
-      settingHideDot: document.getElementById('setting-hide-dot'),
+      settingShowDot: document.getElementById('setting-show-dot'),
       settingFixationCross: document.getElementById('setting-fixation-cross'),
+      settingFullscreen: document.getElementById('setting-fullscreen'),
       btnStartCalibration: document.getElementById('btn-start-calibration'),
       btnStartCalLabel: document.getElementById('btn-start-cal-label'),
 
@@ -669,164 +126,43 @@ html
 
       studyImgCounter: document.getElementById('study-img-counter'),
       studyImgTitle: document.getElementById('study-img-title'),
+      btnToggleStudyDot: document.getElementById('btn-toggle-study-dot'),
       studyTimer: document.getElementById('study-timer'),
       studyProgressBar: document.getElementById('study-progress-bar'),
       studyStimulusImg: document.getElementById('study-stimulus-img'),
       fixationOverlay: document.getElementById('fixation-cross-overlay'),
-
-      sumImages: document.getElementById('sum-images'),
-      sumSamples: document.getElementById('sum-samples'),
-      sumAttention: document.getElementById('sum-attention'),
-      sumHz: document.getElementById('sum-hz'),
-      resultsTabs: document.getElementById('results-tabs'),
-      activeResultTitle: document.getElementById('active-result-title'),
-      resultCanvas: document.getElementById('result-canvas'),
-
-      ctrlShowHeatmap: document.getElementById('ctrl-show-heatmap'),
-      ctrlShowScanpath: document.getElementById('ctrl-show-scanpath'),
-      ctrlShowRaw: document.getElementById('ctrl-show-raw'),
-      ctrlClampOffImage: document.getElementById('ctrl-clamp-offimage'),
-      ctrlRadius: document.getElementById('ctrl-radius'),
-      ctrlRadiusVal: document.getElementById('ctrl-radius-val'),
-      ctrlOpacity: document.getElementById('ctrl-opacity'),
-      ctrlOpacityVal: document.getElementById('ctrl-opacity-val'),
-
-      statOnTime: document.getElementById('stat-on-time'),
-      statOnPct: document.getElementById('stat-on-pct'),
-      statFirstQuad: document.getElementById('stat-first-quad'),
-      statFixCount: document.getElementById('stat-fix-count'),
-      quadTLVal: document.getElementById('quad-tl-val'),
-      quadTLBar: document.getElementById('quad-tl-bar'),
-      quadTRVal: document.getElementById('quad-tr-val'),
-      quadTRBar: document.getElementById('quad-tr-bar'),
-      quadBLVal: document.getElementById('quad-bl-val'),
-      quadBLBar: document.getElementById('quad-bl-bar'),
-      quadBRVal: document.getElementById('quad-br-val'),
-      quadBRBar: document.getElementById('quad-br-bar')
-    };
-
-    // =========================================================================
-    // 3. DEBUG LOGGING, GLOBAL ERROR HANDLERS & UI STATUS PILLS
-    // =========================================================================
-    function logDebug(message, level = 'info') {
-      const ts = new Date().toTimeString().slice(0, 8);
-      state.debugLogs.push({ ts, level, message });
-      if (state.debugLogs.length > 200) state.debugLogs.shift();
-
-      const levelColors = {
-        info: 'text-slate-300',
-        success: 'text-emerald-400',
-        warn: 'text-amber-300',
-        error: 'text-rose-400'
-      };
-      const row = document.createElement('div');
-      row.className = `${levelColors[level] || levelColors.info} break-words`;
-      row.textContent = `[${ts}] ${message}`;
-      els.debugLogList.appendChild(row);
-      els.debugLogList.scrollTop = els.debugLogList.scrollHeight;
-      els.debugCountBadge.textContent = state.debugLogs.length;
-    }
-
-    window.onerror = (msg, src, line, col) => {
-      logDebug(`Uncaught Error: ${msg} (${line}:${col})`, 'error');
-    };
-    window.onunhandledrejection = (ev) => {
-      logDebug(`Unhandled Rejection: ${ev?.reason?.message || ev?.reason || 'unknown'}`, 'error');
-    };
-
-    function showToast(message, type = 'info') {
-      const colors = {
-        info: 'bg-surface-800 border-sky-500/40 text-slate-100',
-        success: 'bg-emerald-950/90 border-emerald-500/40 text-emerald-100',
-        error: 'bg-rose-950/90 border-rose-500/40 text-rose-100'
-      };
-      const el = document.createElement('div');
-      el.className = `px-4 py-2.5 rounded-xl border text-xs sm:text-sm shadow-xl backdrop-blur pointer-events-auto transition-all duration-300 ${colors[type] || colors.info}`;
-      el.textContent = message;
-      els.toastContainer.appendChild(el);
-      setTimeout(() => {
-        el.style.opacity = '0';
-        el.style.transform = 'translateY(-6px)';
-        setTimeout(() => el.remove(), 300);
-      }, 3200);
-    }
-
-    function updateStatusPills() {
-      // Camera Pill
-      if (state.simMode) {
-        els.dotCamera.className = 'w-2 h-2 rounded-full bg-sky-400';
-        els.txtCamera.textContent = 'Sim Sensor';
-      } else if (state.cameraLive) {
-        els.dotCamera.className = 'w-2 h-2 rounded-full bg-emerald-400';
-        els.txtCamera.textContent = 'Camera Live';
-      } else if (state.isInitializing) {
-        els.dotCamera.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
-        els.txtCamera.textContent = 'Starting Cam...';
+<!-- ... existing code ... -->
+    function updateStudyDotPill() {
+      if (state.showDotDuringStudy) {
+        els.btnToggleStudyDot.textContent = 'Gaze Dot: ON';
+        els.btnToggleStudyDot.className = 'px-2.5 py-1 rounded-full bg-sky-500/20 border border-sky-400/50 text-[11px] font-medium text-sky-300 transition whitespace-nowrap';
       } else {
-        els.dotCamera.className = 'w-2 h-2 rounded-full bg-slate-500';
-        els.txtCamera.textContent = 'Camera Off';
+        els.btnToggleStudyDot.textContent = 'Gaze Dot: OFF';
+        els.btnToggleStudyDot.className = 'px-2.5 py-1 rounded-full bg-surface-800 border border-slate-700 text-[11px] font-medium text-slate-400 transition whitespace-nowrap';
       }
-
-      // AI Pill
-      if (state.simMode) {
-        els.dotAi.className = 'w-2 h-2 rounded-full bg-sky-400';
-        els.txtAi.textContent = 'AI Bypassed';
-      } else if (state.aiReady) {
-        els.dotAi.className = 'w-2 h-2 rounded-full bg-emerald-400';
-        els.txtAi.textContent = `AI Ready (${state.activeDelegate || 'CPU'})`;
-      } else if (state.isInitializing) {
-        els.dotAi.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
-        els.txtAi.textContent = 'Loading AI...';
-      } else {
-        els.dotAi.className = 'w-2 h-2 rounded-full bg-slate-500';
-        els.txtAi.textContent = 'AI Idle';
-      }
-
-      // Face Pill
-      if (state.simMode) {
-        els.dotFace.className = 'w-2 h-2 rounded-full bg-sky-400';
-        els.txtFace.textContent = 'Pointer Active';
-      } else if (state.faceDetected) {
-        els.dotFace.className = `w-2 h-2 rounded-full ${state.isBlinking ? 'bg-amber-400' : 'bg-emerald-400'}`;
-        els.txtFace.textContent = state.isBlinking ? 'Blinking' : 'Face Detected';
-      } else {
-        els.dotFace.className = 'w-2 h-2 rounded-full bg-slate-500';
-        els.txtFace.textContent = 'No Face';
-      }
-
-      // Unlock Start Calibration as soon as Camera + AI are ready (or Sim mode is on)
-      const canStart = state.simMode || (state.cameraLive && state.aiReady);
-      els.btnStartCalibration.disabled = !canStart;
-      if (canStart) {
-        els.btnStartCalLabel.textContent = 'Start 9-Point Calibration';
-      } else if (state.isInitializing) {
-        els.btnStartCalLabel.textContent = 'Initializing Sensor...';
-      } else {
-        els.btnStartCalLabel.textContent = 'Enable Camera to Start';
+      if (state.view === 'study') {
+        els.liveGazeDot.classList.toggle('hidden', !state.showDotDuringStudy);
       }
     }
 
-    // Move the SAME <video> element between Setup preview box and corner PiP
-    function dockVideoForView(viewName) {
-      if (viewName === 'setup') {
-        if (els.video.parentElement !== els.cameraPreviewSlot) {
-          els.cameraPreviewSlot.insertBefore(els.video, els.faceOverlay);
+    async function tryEnterFullscreen() {
+      if (!state.useFullscreen) return;
+      try {
+        const el = document.documentElement;
+        if (!document.fullscreenElement && el.requestFullscreen) {
+          await el.requestFullscreen();
         }
-        els.video.className = 'video-preview-mode';
-      } else if (viewName === 'calibration' || viewName === 'calTest' || viewName === 'study') {
-        if (state.cameraLive && !state.simMode) {
-          if (els.video.parentElement !== document.body) {
-            document.body.appendChild(els.video);
-          }
-          els.video.className = 'video-pip-mode';
-        }
-      } else if (viewName === 'results') {
-        // Return video element cleanly to setup slot so it's ready for next session
-        if (els.video.parentElement !== els.cameraPreviewSlot) {
-          els.cameraPreviewSlot.insertBefore(els.video, els.faceOverlay);
-        }
-        els.video.className = 'video-preview-mode';
+      } catch (err) {
+        logDebug(`Fullscreen skipped: ${err?.message || err}`, 'info');
       }
+    }
+
+    async function tryExitFullscreen() {
+      try {
+        if (document.fullscreenElement && document.exitFullscreen) {
+          await document.exitFullscreen();
+        }
+      } catch (_) {}
     }
 
     function switchView(viewName) {
@@ -838,10 +174,14 @@ html
 
       if (viewName === 'calTest') {
         els.liveGazeDot.classList.remove('hidden');
-      } else if (viewName === 'study' && !state.hideDotDuringStudy) {
+      } else if (viewName === 'study' && state.showDotDuringStudy) {
         els.liveGazeDot.classList.remove('hidden');
       } else {
         els.liveGazeDot.classList.add('hidden');
+      }
+
+      if (viewName === 'setup' || viewName === 'results') {
+        tryExitFullscreen();
       }
     }
 
@@ -854,609 +194,20 @@ html
 
     function generateBuiltInStimuli() {
       const s1 = `
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 750">
-          <rect width="1200" height="750" fill="#0f172a"/>
-          <rect x="0" y="0" width="1200" height="80" fill="#1e293b"/>
-          <circle cx="64" cy="40" r="18" fill="#38bdf8"/>
-          <rect x="100" y="30" width="140" height="20" rx="6" fill="#f8fafc"/>
-          <rect x="760" y="32" width="70" height="16" rx="4" fill="#64748b"/>
-          <rect x="850" y="32" width="70" height="16" rx="4" fill="#64748b"/>
-          <rect x="940" y="32" width="70" height="16" rx="4" fill="#64748b"/>
-          <rect x="1040" y="22" width="110" height="36" rx="10" fill="#38bdf8"/>
-          <rect x="80" y="150" width="520" height="44" rx="10" fill="#f8fafc"/>
-          <rect x="80" y="212" width="430" height="32" rx="8" fill="#94a3b8"/>
-          <rect x="80" y="264" width="480" height="18" rx="6" fill="#475569"/>
-          <rect x="80" y="294" width="440" height="18" rx="6" fill="#475569"/>
-          <rect x="80" y="346" width="210" height="58" rx="14" fill="#f97316"/>
-          <text x="185" y="382" font-family="Inter,sans-serif" font-size="22" font-weight="700" fill="#ffffff" text-anchor="middle">START FREE</text>
-          <rect x="310" y="346" width="170" height="58" rx="14" fill="#1e293b" stroke="#475569" stroke-width="2"/>
-          <rect x="660" y="135" width="460" height="295" rx="22" fill="#1e293b" stroke="#38bdf8" stroke-width="3"/>
-          <circle cx="890" cy="260" r="78" fill="#38bdf8" opacity="0.22"/>
-          <circle cx="890" cy="260" r="44" fill="#38bdf8"/>
-          <rect x="80" y="490" width="320" height="200" rx="18" fill="#1e293b"/>
-          <circle cx="130" cy="542" r="22" fill="#22c55e"/>
-          <rect x="108" y="586" width="200" height="20" rx="6" fill="#e2e8f0"/>
-          <rect x="108" y="622" width="250" height="14" rx="4" fill="#64748b"/>
-          <rect x="440" y="490" width="320" height="200" rx="18" fill="#1e293b"/>
-          <circle cx="490" cy="542" r="22" fill="#eab308"/>
-          <rect x="468" y="586" width="200" height="20" rx="6" fill="#e2e8f0"/>
-          <rect x="468" y="622" width="250" height="14" rx="4" fill="#64748b"/>
-          <rect x="800" y="490" width="320" height="200" rx="18" fill="#1e293b"/>
-          <circle cx="850" cy="542" r="22" fill="#ec4899"/>
-          <rect x="828" y="586" width="200" height="20" rx="6" fill="#e2e8f0"/>
-          <rect x="828" y="622" width="250" height="14" rx="4" fill="#64748b"/>
-        </svg>`;
-
+        <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="750" viewBox="0 0 1200 750">
+<!-- ... existing code ... -->
       const s2 = `
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 750">
-          <rect width="1200" height="750" fill="#111827"/>
-          <text x="60" y="72" font-family="Inter,sans-serif" font-size="32" font-weight="700" fill="#f8fafc">Featured Products</text>
-          <rect x="940" y="38" width="200" height="44" rx="12" fill="#1f2937" stroke="#374151" stroke-width="2"/>
-          <rect x="60" y="110" width="340" height="280" rx="18" fill="#1f2937"/>
-          <rect x="84" y="134" width="292" height="145" rx="12" fill="#3b82f6" opacity="0.25"/>
-          <circle cx="230" cy="206" r="46" fill="#3b82f6"/>
-          <rect x="84" y="300" width="170" height="20" rx="6" fill="#f8fafc"/>
-          <text x="84" y="360" font-family="Inter,sans-serif" font-size="26" font-weight="700" fill="#38bdf8">$129</text>
-          <rect x="256" y="330" width="120" height="40" rx="10" fill="#22c55e"/>
-          <rect x="430" y="110" width="340" height="280" rx="18" fill="#1f2937" stroke="#f59e0b" stroke-width="3"/>
-          <rect x="454" y="134" width="292" height="145" rx="12" fill="#f59e0b" opacity="0.22"/>
-          <polygon points="600,152 652,250 548,250" fill="#f59e0b"/>
-          <rect x="656" y="144" width="80" height="28" rx="8" fill="#ef4444"/>
-          <text x="696" y="163" font-family="Inter,sans-serif" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">SALE</text>
-          <rect x="454" y="300" width="190" height="20" rx="6" fill="#f8fafc"/>
-          <text x="454" y="360" font-family="Inter,sans-serif" font-size="26" font-weight="700" fill="#f59e0b">$89</text>
-          <rect x="626" y="330" width="120" height="40" rx="10" fill="#f59e0b"/>
-          <rect x="800" y="110" width="340" height="280" rx="18" fill="#1f2937"/>
-          <rect x="824" y="134" width="292" height="145" rx="12" fill="#a855f7" opacity="0.25"/>
-          <rect x="925" y="165" width="90" height="84" rx="16" fill="#a855f7"/>
-          <rect x="824" y="300" width="160" height="20" rx="6" fill="#f8fafc"/>
-          <text x="824" y="360" font-family="Inter,sans-serif" font-size="26" font-weight="700" fill="#c084fc">$199</text>
-          <rect x="996" y="330" width="120" height="40" rx="10" fill="#6366f1"/>
-          <rect x="60" y="425" width="520" height="275" rx="18" fill="#1f2937"/>
-          <circle cx="170" cy="562" r="72" fill="#14b8a6"/>
-          <rect x="280" y="490" width="240" height="28" rx="8" fill="#f8fafc"/>
-          <rect x="280" y="535" width="210" height="18" rx="6" fill="#94a3b8"/>
-          <rect x="280" y="595" width="165" height="48" rx="12" fill="#14b8a6"/>
-          <rect x="620" y="425" width="520" height="275" rx="18" fill="#1f2937"/>
-          <circle cx="730" cy="562" r="72" fill="#f43f5e"/>
-          <rect x="840" y="490" width="240" height="28" rx="8" fill="#f8fafc"/>
-          <rect x="840" y="535" width="210" height="18" rx="6" fill="#94a3b8"/>
-          <rect x="840" y="595" width="165" height="48" rx="12" fill="#f43f5e"/>
-        </svg>`;
-
+        <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="750" viewBox="0 0 1200 750">
+<!-- ... existing code ... -->
       const s3 = `
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 750">
-          <defs>
-            <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#0f172a"/>
-              <stop offset="60%" stop-color="#312e81"/>
-              <stop offset="100%" stop-color="#7c3aed"/>
-            </linearGradient>
-            <radialGradient id="sun" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stop-color="#fef08a"/>
-              <stop offset="55%" stop-color="#f59e0b"/>
-              <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
-            </radialGradient>
-          </defs>
-          <rect width="1200" height="750" fill="url(#sky)"/>
-          <circle cx="880" cy="210" r="145" fill="url(#sun)"/>
-          <polygon points="0,540 240,340 480,540" fill="#1e1b4b"/>
-          <polygon points="360,540 690,290 1020,540" fill="#172554"/>
-          <polygon points="780,540 1050,350 1200,540" fill="#1e1b4b"/>
-          <rect x="0" y="540" width="1200" height="210" fill="#0f172a"/>
-          <polygon points="270,560 288,280 318,280 336,560" fill="#f8fafc"/>
-          <rect x="281" y="340" width="44" height="36" fill="#ef4444"/>
-          <rect x="275" y="420" width="56" height="36" fill="#ef4444"/>
-          <circle cx="303" cy="264" r="22" fill="#fde047"/>
-          <polygon points="840,595 950,595 928,630 862,630" fill="#38bdf8"/>
-          <polygon points="870,588 870,490 935,588" fill="#f8fafc"/>
-        </svg>`;
+        <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="750" viewBox="0 0 1200 750">
+<!-- ... existing code ... -->
+          const vpW = window.visualViewport?.width || window.innerWidth;
+          const vpH = window.visualViewport?.height || window.innerHeight;
+          const screenX = state.gazeEMA.x * vpW;
+          const screenY = state.gazeEMA.y * vpH;
 
-      return [
-        { id: 'builtin-1', title: 'Landing Page Wireframe', dataUrl: svgToDataUrl(s1) },
-        { id: 'builtin-2', title: 'E-Commerce Product Grid', dataUrl: svgToDataUrl(s2) },
-        { id: 'builtin-3', title: 'Visual Focal Scene', dataUrl: svgToDataUrl(s3) }
-      ];
-    }
-
-    function renderStimuliGrid() {
-      els.stimCount.textContent = state.stimuli.length;
-      els.stimGrid.innerHTML = '';
-
-      state.stimuli.forEach((stim, idx) => {
-        const card = document.createElement('div');
-        card.className = 'group bg-surface-950 border border-slate-800 rounded-xl overflow-hidden flex flex-col';
-        card.innerHTML = `
-          <div class="relative aspect-[16/10] bg-slate-900 overflow-hidden">
-            <img src="${stim.dataUrl}" alt="${stim.title}" class="w-full h-full object-cover" />
-            <span class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/70 text-[11px] font-mono text-sky-300">#${idx + 1}</span>
-            <button data-remove-idx="${idx}" class="absolute top-2 right-2 w-7 h-7 rounded-lg bg-black/70 hover:bg-rose-500 text-slate-200 hover:text-white flex items-center justify-center text-sm transition" title="Remove">&times;</button>
-          </div>
-          <div class="px-3 py-2.5 flex items-center justify-between gap-2">
-            <span class="text-xs font-medium text-slate-200 truncate">${stim.title}</span>
-            <span class="text-[11px] font-mono text-slate-500 shrink-0">${state.durationSec}s</span>
-          </div>
-        `;
-        card.querySelector('[data-remove-idx]').addEventListener('click', () => {
-          state.stimuli.splice(idx, 1);
-          renderStimuliGrid();
-        });
-        els.stimGrid.appendChild(card);
-      });
-    }
-
-    // =========================================================================
-    // 5. CAMERA & MEDIAPIPE FACELANDMARKER (ANDROID-HARDENED)
-    // =========================================================================
-    function stopTrackingAndCamera() {
-      if (state.rafId !== null) {
-        cancelAnimationFrame(state.rafId);
-        state.rafId = null;
-      }
-      if (state.videoStream) {
-        state.videoStream.getTracks().forEach(t => {
-          try { t.stop(); } catch (_) {}
-        });
-        state.videoStream = null;
-      }
-      els.video.srcObject = null;
-      state.cameraLive = false;
-      state.faceDetected = false;
-      state.lastVideoTime = -1;
-      state.inferenceLogCount = 0;
-
-      const ctx = els.faceOverlay.getContext('2d');
-      ctx.clearRect(0, 0, els.faceOverlay.width, els.faceOverlay.height);
-      updateStatusPills();
-    }
-
-    async function acquireMobileCameraStream() {
-      if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        const msg = `Camera blocked: isSecureContext=${window.isSecureContext}, mediaDevices=${Boolean(navigator.mediaDevices)}. Serve over HTTPS.`;
-        logDebug(msg, 'error');
-        throw new Error(msg);
-      }
-
-      const steps = [
-        { label: 'Ideal 640x480 Front', constraints: { video: { facingMode: { ideal: 'user' }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false } },
-        { label: 'Basic Front Camera', constraints: { video: { facingMode: 'user' }, audio: false } },
-        { label: 'Any Available Camera', constraints: { video: true, audio: false } }
-      ];
-
-      let stream = null;
-      let lastErr = null;
-      for (const step of steps) {
-        try {
-          logDebug(`Requesting camera (${step.label})...`, 'info');
-          stream = await navigator.mediaDevices.getUserMedia(step.constraints);
-          const track = stream.getVideoTracks()[0];
-          logDebug(`Camera stream acquired (${step.label}): ${track?.label || 'front camera'}`, 'success');
-          break;
-        } catch (err) {
-          lastErr = err;
-          logDebug(`Constraint "${step.label}" failed: ${err?.name || 'Error'} - ${err?.message || err}`, 'warn');
-          if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
-            throw err;
-          }
-        }
-      }
-      if (!stream) throw lastErr || new Error('Unable to acquire any camera stream.');
-      return stream;
-    }
-
-    async function createFaceLandmarkerWithFallback() {
-      const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
-      const WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
-
-      logDebug('Loading MediaPipe WASM runtime...', 'info');
-      const filesetResolver = await FilesetResolver.forVisionTasks(WASM_URL);
-      logDebug('MediaPipe WASM runtime ready.', 'success');
-
-      const buildModel = (delegate) => FaceLandmarker.createFromOptions(filesetResolver, {
-        baseOptions: { modelAssetPath: MODEL_URL, delegate },
-        outputFaceBlendshapes: true,
-        outputFacialTransformationMatrixes: true,
-        runningMode: 'VIDEO',
-        numFaces: 1
-      });
-
-      if (!state.forceCpu) {
-        logDebug('Attempting FaceLandmarker with GPU delegate (8s timeout)...', 'info');
-        try {
-          const timeoutPromise = new Promise((_, reject) =>
-            setTimeout(() => reject(new Error('GPU delegate timed out (8s)')), 8000)
-          );
-          const landmarker = await Promise.race([buildModel('GPU'), timeoutPromise]);
-          state.activeDelegate = 'GPU';
-          els.delegateStatusLabel.textContent = 'GPU';
-          els.debugDelegatePill.textContent = 'GPU';
-          logDebug('FaceLandmarker initialized on GPU.', 'success');
-          return landmarker;
-        } catch (gpuErr) {
-          logDebug(`GPU init failed: ${gpuErr?.message || gpuErr}. Falling back to CPU...`, 'warn');
-        }
-      } else {
-        logDebug('Force CPU Mode enabled. Skipping GPU delegate.', 'info');
-      }
-
-      logDebug('Initializing FaceLandmarker with CPU delegate...', 'info');
-      const cpuLandmarker = await buildModel('CPU');
-      state.activeDelegate = 'CPU';
-      els.delegateStatusLabel.textContent = 'CPU';
-      els.debugDelegatePill.textContent = 'CPU';
-      logDebug('FaceLandmarker initialized on CPU.', 'success');
-      return cpuLandmarker;
-    }
-
-    async function initCameraAndAI() {
-      if (state.simMode || state.isInitializing) return;
-      state.isInitializing = true;
-      els.enableCamOverlay.classList.add('hidden');
-      els.camErrorOverlay.classList.add('hidden');
-      stopTrackingAndCamera();
-      updateStatusPills();
-
-      try {
-        // 1. Start Camera & render directly in visible <video> element immediately
-        const stream = await acquireMobileCameraStream();
-        state.videoStream = stream;
-
-        els.video.muted = true;
-        els.video.playsInline = true;
-        els.video.setAttribute('playsinline', '');
-        els.video.setAttribute('webkit-playsinline', '');
-        els.video.srcObject = stream;
-
-        await new Promise((resolve) => {
-          if (els.video.readyState >= 1 && els.video.videoWidth > 0) return resolve();
-          const timer = setTimeout(() => {
-            logDebug('loadedmetadata timeout (4s); calling play() directly.', 'warn');
-            resolve();
-          }, 4000);
-          els.video.onloadedmetadata = () => {
-            clearTimeout(timer);
-            resolve();
-          };
-        });
-
-        await els.video.play();
-
-        let waitAttempts = 0;
-        while ((els.video.videoWidth === 0 || els.video.videoHeight === 0) && waitAttempts < 25) {
-          await new Promise(r => setTimeout(r, 100));
-          waitAttempts++;
-        }
-        if (els.video.videoWidth === 0 || els.video.videoHeight === 0) {
-          throw new Error('Video stream started but reported 0x0 dimensions.');
-        }
-
-        state.cameraLive = true;
-        logDebug(`Camera live & visible: ${els.video.videoWidth}x${els.video.videoHeight}`, 'success');
-        updateStatusPills();
-
-        // 2. Load MediaPipe FaceLandmarker
-        if (!state.faceLandmarker) {
-          state.faceLandmarker = await createFaceLandmarkerWithFallback();
-        }
-        state.aiReady = true;
-        state.isInitializing = false;
-        updateStatusPills();
-
-        // 3. Start bulletproof RAF loop immediately
-        startTrackingLoop();
-      } catch (err) {
-        state.isInitializing = false;
-        stopTrackingAndCamera();
-        const errMsg = err?.name === 'NotAllowedError'
-          ? 'Camera permission denied. Allow access in Chrome Site Settings or use Simulation Mode.'
-          : (err?.message || 'Could not initialize camera/MediaPipe.');
-        logDebug(`Init error: ${errMsg}`, 'error');
-        els.camErrorMsg.textContent = errMsg;
-        els.camErrorOverlay.classList.remove('hidden');
-        updateStatusPills();
-      }
-    }
-
-    /**
-     * Extract 11 scale-consistent linear eye/head features:
-     * [lx, ly, rx, ry, avgIrisX, avgIrisY, yaw, pitch, iod, nose.x, nose.y]
-     */
-    function extractFeatures(result) {
-      const lm = result.faceLandmarks?.[0];
-      if (!lm || lm.length < 474) return null;
-
-      const lOuter = lm[33], lInner = lm[133], lTop = lm[159], lBot = lm[145], lIris = lm[468];
-      const lWidth = Math.hypot(lInner.x - lOuter.x, lInner.y - lOuter.y) + 1e-6;
-      const lHeight = Math.hypot(lBot.x - lTop.x, lBot.y - lTop.y) + 1e-6;
-      const lMidY = (lTop.y + lBot.y) * 0.5;
-      const lSpanY = Math.max(lHeight, lWidth * 0.28);
-      const lx = (lIris.x - lOuter.x) / lWidth;
-      const ly = (lIris.y - lMidY) / lSpanY;
-
-      const rInner = lm[362], rOuter = lm[263], rTop = lm[386], rBot = lm[374], rIris = lm[473];
-      const rWidth = Math.hypot(rOuter.x - rInner.x, rOuter.y - rInner.y) + 1e-6;
-      const rHeight = Math.hypot(rBot.x - rTop.x, rBot.y - rTop.y) + 1e-6;
-      const rMidY = (rTop.y + rBot.y) * 0.5;
-      const rSpanY = Math.max(rHeight, rWidth * 0.28);
-      const rx = (rIris.x - rInner.x) / rWidth;
-      const ry = (rIris.y - rMidY) / rSpanY;
-
-      const avgIrisX = (lx + rx) * 0.5;
-      const avgIrisY = (ly + ry) * 0.5;
-
-      const nose = lm[1];
-      const iod = Math.hypot(rOuter.x - lOuter.x, rOuter.y - lOuter.y);
-
-      let yaw = 0, pitch = 0;
-      const mat = result.facialTransformationMatrixes?.[0]?.data;
-      if (mat && mat.length >= 16) {
-        yaw = Math.atan2(mat[8], mat[10]);
-        pitch = Math.asin(Math.max(-1, Math.min(1, -mat[9])));
-      } else {
-        const eyeMidX = (lOuter.x + rOuter.x) * 0.5;
-        const eyeMidY = (lOuter.y + rOuter.y) * 0.5;
-        yaw = (nose.x - eyeMidX) / (iod + 1e-6);
-        pitch = (nose.y - eyeMidY) / (iod + 1e-6);
-      }
-
-      let isBlinking = false;
-      const shapes = result.faceBlendshapes?.[0]?.categories;
-      if (shapes) {
-        const blinkL = shapes.find(c => c.categoryName === 'eyeBlinkLeft')?.score || 0;
-        const blinkR = shapes.find(c => c.categoryName === 'eyeBlinkRight')?.score || 0;
-        isBlinking = blinkL > 0.52 || blinkR > 0.52;
-      } else {
-        const ear = ((lHeight / lWidth) + (rHeight / rWidth)) * 0.5;
-        isBlinking = ear < 0.16;
-      }
-
-      const features = [lx, ly, rx, ry, avgIrisX, avgIrisY, yaw, pitch, iod, nose.x, nose.y];
-      if (features.some(v => !Number.isFinite(v))) return null;
-
-      return { features, isBlinking, lIris, rIris };
-    }
-
-    function drawIrisOverlay(lIris, rIris) {
-      const canvas = els.faceOverlay;
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return;
-
-      const cw = Math.round(rect.width);
-      const ch = Math.round(rect.height);
-      if (canvas.width !== cw || canvas.height !== ch) {
-        canvas.width = cw;
-        canvas.height = ch;
-      }
-      const ctx = canvas.getContext('2d');
-      ctx.clearRect(0, 0, cw, ch);
-      if (!lIris || !rIris) return;
-
-      // Account for object-fit: cover cropping on the mirrored <video>
-      const vw = els.video.videoWidth || 640;
-      const vh = els.video.videoHeight || 480;
-      const videoAspect = vw / vh;
-      const boxAspect = cw / ch;
-      let scale = 1, offsetX = 0, offsetY = 0;
-
-      if (boxAspect > videoAspect) {
-        scale = cw / vw;
-        offsetY = (ch - vh * scale) * 0.5;
-      } else {
-        scale = ch / vh;
-        offsetX = (cw - vw * scale) * 0.5;
-      }
-
-      [lIris, rIris].forEach(pt => {
-        const x = offsetX + (1 - pt.x) * vw * scale;
-        const y = offsetY + pt.y * vh * scale;
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.arc(x, y, 7, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.fillStyle = '#38bdf8';
-        ctx.beginPath();
-        ctx.arc(x, y, 2.5, 0, Math.PI * 2);
-        ctx.fill();
-      });
-    }
-
-    // =========================================================================
-    // 6. Z-SCORE STANDARDIZATION & RIDGE REGRESSION SOLVER
-    // =========================================================================
-    function computeFeatureScaler(X) {
-      const n = X.length;
-      const d = X[0].length;
-      const mean = new Array(d).fill(0);
-      const std = new Array(d).fill(0);
-
-      for (let i = 0; i < n; i++) {
-        for (let j = 0; j < d; j++) mean[j] += X[i][j];
-      }
-      for (let j = 0; j < d; j++) mean[j] /= n;
-
-      for (let i = 0; i < n; i++) {
-        for (let j = 0; j < d; j++) {
-          const diff = X[i][j] - mean[j];
-          std[j] += diff * diff;
-        }
-      }
-      for (let j = 0; j < d; j++) {
-        const s = Math.sqrt(std[j] / Math.max(1, n));
-        std[j] = s < 1e-5 ? 1.0 : s;
-      }
-      return { mean, std };
-    }
-
-    function standardizeWithIntercept(rawFeatures, scaler, clampZ = false) {
-      const out = new Array(rawFeatures.length + 1);
-      out[0] = 1.0;
-      for (let j = 0; j < rawFeatures.length; j++) {
-        let z = (rawFeatures[j] - scaler.mean[j]) / scaler.std[j];
-        if (!Number.isFinite(z)) z = 0;
-        if (clampZ) z = Math.max(-4, Math.min(4, z));
-        out[j + 1] = z;
-      }
-      return out;
-    }
-
-    function fitRidgeRegression(XWithIntercept, y, lambda) {
-      const n = XWithIntercept.length;
-      const d = XWithIntercept[0].length;
-      const A = Array.from({ length: d }, () => new Array(d).fill(0));
-      const b = new Array(d).fill(0);
-
-      for (let i = 0; i < n; i++) {
-        const xi = XWithIntercept[i];
-        const yi = y[i];
-        for (let r = 0; r < d; r++) {
-          b[r] += xi[r] * yi;
-          for (let c = r; c < d; c++) A[r][c] += xi[r] * xi[c];
-        }
-      }
-      for (let r = 0; r < d; r++) {
-        for (let c = 0; c < r; c++) A[r][c] = A[c][r];
-        if (r > 0) A[r][r] += lambda;
-      }
-
-      const M = A.map((row, idx) => [...row, b[idx]]);
-      for (let col = 0; col < d; col++) {
-        let pivotRow = col;
-        for (let r = col + 1; r < d; r++) {
-          if (Math.abs(M[r][col]) > Math.abs(M[pivotRow][col])) pivotRow = r;
-        }
-        [M[col], M[pivotRow]] = [M[pivotRow], M[col]];
-        const pivotVal = M[col][col];
-        if (!Number.isFinite(pivotVal) || Math.abs(pivotVal) < 1e-10) return null;
-
-        for (let c = col; c <= d; c++) M[col][c] /= pivotVal;
-        for (let r = 0; r < d; r++) {
-          if (r === col) continue;
-          const factor = M[r][col];
-          for (let c = col; c <= d; c++) M[r][c] -= factor * M[col][c];
-        }
-      }
-      const weights = M.map(row => row[d]);
-      if (weights.some(w => !Number.isFinite(w))) return null;
-      return weights;
-    }
-
-    function predictRidge(weights, rawFeatures, scaler) {
-      if (!weights || !scaler) return null;
-      const zFeat = standardizeWithIntercept(rawFeatures, scaler, true);
-      let sum = 0;
-      for (let i = 0; i < weights.length; i++) sum += weights[i] * zFeat[i];
-      if (!Number.isFinite(sum)) return null;
-      return Math.max(0, Math.min(1, sum));
-    }
-
-    function filterBurstOutliers(burst) {
-      if (burst.length <= 4) return burst;
-      const median = arr => {
-        const s = [...arr].sort((a, b) => a - b);
-        const m = Math.floor(s.length / 2);
-        return s.length % 2 ? s[m] : (s[m - 1] + s[m]) * 0.5;
-      };
-      const xs = burst.map(s => s.features[4]);
-      const ys = burst.map(s => s.features[5]);
-      const medX = median(xs), medY = median(ys);
-      const madX = Math.max(1e-4, median(xs.map(v => Math.abs(v - medX))));
-      const madY = Math.max(1e-4, median(ys.map(v => Math.abs(v - medY))));
-
-      const kept = burst.filter(s =>
-        Math.abs(s.features[4] - medX) <= 2.2 * madX &&
-        Math.abs(s.features[5] - medY) <= 2.2 * madY
-      );
-      return kept.length >= 4 ? kept : burst;
-    }
-
-    // =========================================================================
-    // 7. BULLETPROOF REQUESTANIMATIONFRAME TRACKING LOOP
-    // =========================================================================
-    function startTrackingLoop() {
-      if (state.rafId !== null) return;
-      state.rafId = requestAnimationFrame(trackingLoop);
-    }
-
-    function trackingLoop(now) {
-      state.rafId = requestAnimationFrame(trackingLoop);
-
-      const dt = now - state.lastInferTime;
-      if (dt < 33) return; // ~30 FPS cap
-      state.fps = Math.round(1000 / Math.max(1, dt));
-      state.lastInferTime = now;
-
-      if (state.view === 'setup') {
-        els.diagFpsPill.textContent = `${state.fps} FPS`;
-      }
-
-      if (state.simMode) {
-        const px = state.pointerNorm.x;
-        const py = state.pointerNorm.y;
-        state.faceDetected = true;
-        state.isBlinking = false;
-        state.latestFeatures = [px, py, px, py, px, py, 0, 0, 0.2, 0.5, 0.5];
-      } else if (state.cameraLive && state.aiReady && state.faceLandmarker && els.video.readyState >= 2 && els.video.videoWidth > 0) {
-        if (els.video.currentTime !== state.lastVideoTime) {
-          state.lastVideoTime = els.video.currentTime;
-          try {
-            // Strictly monotonic timestamp for MediaPipe detectForVideo
-            const ts = Math.max(performance.now(), state.lastDetectTs + 1);
-            state.lastDetectTs = ts;
-
-            const result = state.faceLandmarker.detectForVideo(els.video, ts);
-            const extracted = extractFeatures(result);
-
-            // Log first 3 inference frames to confirm live inference
-            if (state.inferenceLogCount < 3) {
-              state.inferenceLogCount++;
-              const faceCount = result.faceLandmarks?.length || 0;
-              logDebug(
-                `Frame #${state.inferenceLogCount}: ${els.video.videoWidth}x${els.video.videoHeight}, faces=${faceCount}, iris=${extracted ? 'yes' : 'no'}`,
-                extracted ? 'success' : 'info'
-              );
-            }
-
-            if (extracted) {
-              state.faceDetected = true;
-              state.isBlinking = extracted.isBlinking;
-              state.latestFeatures = extracted.features;
-              if (state.view === 'setup') {
-                drawIrisOverlay(extracted.lIris, extracted.rIris);
-              }
-            } else {
-              state.faceDetected = false;
-              state.isBlinking = false;
-              state.latestFeatures = null;
-              if (state.view === 'setup') {
-                drawIrisOverlay(null, null);
-              }
-            }
-            if (state.view === 'setup') updateStatusPills();
-          } catch (inferErr) {
-            logDebug(`Inference error: ${inferErr?.message || inferErr}`, 'error');
-          }
-        }
-      }
-
-      // Predict live gaze if calibrated
-      if (state.modelX && state.modelY && state.calScaler && state.latestFeatures && !state.isBlinking) {
-        const rawX = predictRidge(state.modelX, state.latestFeatures, state.calScaler);
-        const rawY = predictRidge(state.modelY, state.latestFeatures, state.calScaler);
-
-        if (rawX !== null && rawY !== null) {
-          if (!state.gazeEMA.initialized) {
-            state.gazeEMA = { x: rawX, y: rawY, initialized: true };
-          } else {
-            state.gazeEMA.x += state.emaAlpha * (rawX - state.gazeEMA.x);
-            state.gazeEMA.y += state.emaAlpha * (rawY - state.gazeEMA.y);
-          }
-
-          const screenX = state.gazeEMA.x * window.innerWidth;
-          const screenY = state.gazeEMA.y * window.innerHeight;
-
-          if (state.view === 'calTest' || (state.view === 'study' && !state.hideDotDuringStudy)) {
+          if (state.view === 'calTest' || (state.view === 'study' && state.showDotDuringStudy)) {
             els.liveGazeDot.style.transform = `translate(${screenX}px, ${screenY}px)`;
           }
           if (state.view === 'calTest') {
@@ -1476,6 +227,19 @@ html
     // =========================================================================
     // 8. 9-POINT CALIBRATION WORKFLOW
     // =========================================================================
+    function hideCalInstruction() {
+      if (state.calInstructionTimer) {
+        clearTimeout(state.calInstructionTimer);
+        state.calInstructionTimer = null;
+      }
+      els.calInstruction.classList.add('opacity-0');
+      setTimeout(() => {
+        if (els.calInstruction.classList.contains('opacity-0')) {
+          els.calInstruction.classList.add('hidden');
+        }
+      }, 450);
+    }
+
     function startCalibration() {
       if (!state.simMode && (!state.cameraLive || !state.aiReady)) {
         showToast('Enable Camera first or switch to Simulation Mode.', 'error');
@@ -1493,6 +257,12 @@ html
       state.gazeEMA.initialized = false;
       state.isCapturingBurst = false;
 
+      els.calInstruction.classList.remove('hidden', 'opacity-0');
+      els.calInstruction.innerHTML = 'Keep your head steady, look directly at the pulsing dot, and <strong>tap it</strong>.';
+      if (state.calInstructionTimer) clearTimeout(state.calInstructionTimer);
+      state.calInstructionTimer = setTimeout(hideCalInstruction, 2500);
+
+      tryEnterFullscreen();
       switchView('calibration');
       positionCalTarget();
     }
@@ -1514,7 +284,6 @@ html
 
       state.isCapturingBurst = true;
       els.calTargetCore.classList.add('scale-150', 'bg-emerald-400');
-      els.calInstruction.textContent = 'Hold your gaze on the dot...';
 
       const target = state.calPoints[state.calIndex];
       const pointBurst = [];
@@ -1534,125 +303,64 @@ html
 
       if (pointBurst.length < 5) {
         showToast('Too many blinks or lost tracking. Tap the dot again.', 'error');
-        els.calInstruction.innerHTML = 'Keep your head steady, look directly at the pulsing dot, and <strong>click or tap</strong> it.';
         return;
       }
 
       state.calSamples.push(...filterBurstOutliers(pointBurst));
       state.calIndex++;
+      hideCalInstruction();
 
       if (state.calIndex < state.calPoints.length) {
-        els.calInstruction.innerHTML = 'Keep your head steady, look directly at the pulsing dot, and <strong>click or tap</strong> it.';
         positionCalTarget();
       } else {
-        const rawXMat = state.calSamples.map(s => s.features);
-        const yX = state.calSamples.map(s => s.targetX);
-        const yY = state.calSamples.map(s => s.targetY);
-
-        const scaler = computeFeatureScaler(rawXMat);
-        const zXMat = rawXMat.map(f => standardizeWithIntercept(f, scaler, false));
-
-        const modelX = fitRidgeRegression(zXMat, yX, 1.5);
-        const modelY = fitRidgeRegression(zXMat, yY, 8.0);
-
-        if (!modelX || !modelY) {
-          logDebug('Calibration solver failed (singular matrix or NaN).', 'error');
-          showToast('Calibration failed. Please try again.', 'error');
-          switchView('setup');
-          return;
-        }
-
-        state.calScaler = scaler;
-        state.modelX = modelX;
-        state.modelY = modelY;
-
-        let sumSqX = 0, sumSqY = 0;
-        for (let i = 0; i < rawXMat.length; i++) {
-          const px = predictRidge(modelX, rawXMat[i], scaler) ?? 0.5;
-          const py = predictRidge(modelY, rawXMat[i], scaler) ?? 0.5;
-          sumSqX += Math.pow((px - yX[i]) * window.innerWidth, 2);
-          sumSqY += Math.pow((py - yY[i]) * window.innerHeight, 2);
-        }
-        const rmseXpx = Math.round(Math.sqrt(sumSqX / rawXMat.length));
-        const rmseYpx = Math.round(Math.sqrt(sumSqY / rawXMat.length));
-        state.calStats = { rmseXpx, rmseYpx };
-
-        logDebug(`Calibration fit (${state.calSamples.length} pts): X RMSE=${rmseXpx}px, Y RMSE=${rmseYpx}px`, 'success');
-        els.verifyRmseBadge.textContent = `RMSE X:${rmseXpx}px Y:${rmseYpx}px`;
-        els.calProgressBar.style.width = '100%';
-
-        showToast('Calibrated! Verify dot tracking before starting.', 'success');
-        switchView('calTest');
+<!-- ... existing code ... -->
+    // =========================================================================
+    // 9. IMAGE VIEWING STAGE & EXACT PAINTED BOUNDS RECORDING
+    // =========================================================================
+    function getPaintedImageRect(imgEl) {
+      const box = imgEl.getBoundingClientRect();
+      const natW = imgEl.naturalWidth || 1200;
+      const natH = imgEl.naturalHeight || 750;
+      if (box.width <= 0 || box.height <= 0 || natW <= 0 || natH <= 0) {
+        return { left: box.left, top: box.top, width: box.width, height: box.height };
       }
+
+      const boxRatio = box.width / box.height;
+      const natRatio = natW / natH;
+      let width, height, left, top;
+
+      if (natRatio > boxRatio) {
+        // Letterboxed top & bottom
+        width = box.width;
+        height = box.width / natRatio;
+        left = box.left;
+        top = box.top + (box.height - height) * 0.5;
+      } else {
+        // Pillarboxed left & right
+        height = box.height;
+        width = box.height * natRatio;
+        top = box.top;
+        left = box.left + (box.width - width) * 0.5;
+      }
+      return { left, top, width, height };
     }
 
-    // =========================================================================
-    // 9. IMAGE VIEWING STAGE & RECORDING
-    // =========================================================================
     function startStudy() {
       state.studyIndex = 0;
       state.sessionData = [];
       state.studyActive = true;
+      updateStudyDotPill();
+      tryEnterFullscreen();
       switchView('study');
       beginNextStimulus();
     }
-
-    function beginNextStimulus() {
-      if (state.studyIndex >= state.stimuli.length) {
-        finishStudy();
-        return;
-      }
-      const stim = state.stimuli[state.studyIndex];
-      els.studyImgCounter.textContent = `Image ${state.studyIndex + 1} of ${state.stimuli.length}`;
-      els.studyImgTitle.textContent = stim.title;
-      els.studyStimulusImg.src = stim.dataUrl;
-
-      state.sessionData.push({
-        stimulus: stim,
-        durationMs: state.durationSec * 1000,
-        points: []
-      });
-
-      if (state.useFixationCross) {
-        state.studyPhase = 'fixation';
-        state.studyPhaseStart = performance.now();
-        els.fixationOverlay.classList.remove('hidden');
-        els.studyTimer.textContent = 'Focus';
-        els.studyProgressBar.style.width = '0%';
-      } else {
-        enterViewingPhase();
-      }
-    }
-
-    function enterViewingPhase() {
-      state.studyPhase = 'viewing';
-      state.studyPhaseStart = performance.now();
-      els.fixationOverlay.classList.add('hidden');
-    }
-
-    function tickStudy(now) {
-      const elapsed = now - state.studyPhaseStart;
-      if (state.studyPhase === 'fixation') {
-        if (elapsed >= 1500) enterViewingPhase();
-      } else if (state.studyPhase === 'viewing') {
-        const totalMs = state.durationSec * 1000;
-        const remaining = Math.max(0, totalMs - elapsed);
-        els.studyTimer.textContent = `${(remaining / 1000).toFixed(1)}s`;
-        els.studyProgressBar.style.width = `${Math.min(100, (elapsed / totalMs) * 100)}%`;
-
-        if (elapsed >= totalMs) {
-          state.studyIndex++;
-          beginNextStimulus();
-        }
-      }
-    }
-
+<!-- ... existing code ... -->
     function recordStudySample(now, screenX, screenY) {
-      const rect = els.studyStimulusImg.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
+      const painted = getPaintedImageRect(els.studyStimulusImg);
+      if (painted.width <= 0 || painted.height <= 0) return;
 
-      const relX = (screenX - rect.left) / rect.width;
-      const relY = (screenY - rect.top) / rect.height;
+      const relX = (screenX - painted.left) / painted.width;
+      const relY = (screenY - painted.top) / painted.height;
       const inBounds = relX >= 0 && relX <= 1 && relY >= 0 && relY <= 1;
 
       const currentRecord = state.sessionData[state.studyIndex];
@@ -1665,412 +373,22 @@ html
         });
       }
     }
-
-    function finishStudy() {
-      state.studyActive = false;
-      state.studyPhase = 'idle';
-      state.activeResultIdx = 0;
-      switchView('results');
-      renderResultsDashboard();
-    }
-
-    // =========================================================================
-    // 10. RESULTS DASHBOARD, GAUSSIAN HEATMAP & SCANPATH RENDERER
-    // =========================================================================
-    const COLOR_LUT = (() => {
-      const c = document.createElement('canvas');
-      c.width = 256; c.height = 1;
-      const ctx = c.getContext('2d');
-      const g = ctx.createLinearGradient(0, 0, 256, 0);
-      g.addColorStop(0.00, 'rgba(0, 0, 255, 0)');
-      g.addColorStop(0.15, 'rgba(0, 100, 255, 0.55)');
-      g.addColorStop(0.35, 'rgba(6, 182, 212, 0.78)');
-      g.addColorStop(0.55, 'rgba(34, 197, 94, 0.88)');
-      g.addColorStop(0.78, 'rgba(234, 179, 8, 0.95)');
-      g.addColorStop(1.00, 'rgba(239, 68, 68, 1.0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, 256, 1);
-      return ctx.getImageData(0, 0, 256, 1).data;
-    })();
-
-    function clusterFixations(points, distThresh = 0.08, minPoints = 3) {
-      const inPts = points.filter(p => p.inBounds);
-      const clusters = [];
-      let current = null;
-
-      for (const p of inPts) {
-        if (!current) {
-          current = { sumX: p.relX, sumY: p.relY, count: 1, cx: p.relX, cy: p.relY };
-        } else {
-          const d = Math.hypot(p.relX - current.cx, p.relY - current.cy);
-          if (d <= distThresh) {
-            current.sumX += p.relX;
-            current.sumY += p.relY;
-            current.count++;
-            current.cx = current.sumX / current.count;
-            current.cy = current.sumY / current.count;
-          } else {
-            if (current.count >= minPoints) clusters.push(current);
-            current = { sumX: p.relX, sumY: p.relY, count: 1, cx: p.relX, cy: p.relY };
-          }
-        }
-      }
-      if (current && current.count >= minPoints) clusters.push(current);
-      return clusters;
-    }
-
-    function getQuadrantName(x, y) {
-      if (y < 0.5) return x < 0.5 ? 'Top-Left' : 'Top-Right';
-      return x < 0.5 ? 'Bottom-Left' : 'Bottom-Right';
-    }
-
-    function renderResultsDashboard() {
-      const completed = state.sessionData.length;
-      let totalSamples = 0, totalInBounds = 0, totalDurSec = 0;
-
-      state.sessionData.forEach(d => {
-        totalSamples += d.points.length;
-        totalInBounds += d.points.filter(p => p.inBounds).length;
-        totalDurSec += d.durationMs / 1000;
-      });
-
-      els.sumImages.textContent = completed;
-      els.sumSamples.textContent = totalSamples.toLocaleString();
-      els.sumAttention.textContent = totalSamples > 0 ? `${Math.round((totalInBounds / totalSamples) * 100)}%` : '0%';
-      els.sumHz.textContent = totalDurSec > 0 ? `${(totalSamples / totalDurSec).toFixed(1)} Hz` : '0 Hz';
-
-      els.resultsTabs.innerHTML = '';
-      state.sessionData.forEach((d, idx) => {
-        const btn = document.createElement('button');
-        const active = idx === state.activeResultIdx;
-        btn.className = `px-4 py-2 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap transition border ${
-          active
-            ? 'bg-sky-500/15 border-sky-400 text-sky-300'
-            : 'bg-surface-900 border-slate-800 text-slate-400 hover:text-slate-200'
-        }`;
-        btn.textContent = `${idx + 1}. ${d.stimulus.title}`;
-        btn.addEventListener('click', () => {
-          state.activeResultIdx = idx;
-          renderResultsDashboard();
-        });
-        els.resultsTabs.appendChild(btn);
-      });
-
-      renderActiveResultCanvas();
-    }
-
-    function renderActiveResultCanvas() {
-      const record = state.sessionData[state.activeResultIdx];
-      if (!record) return;
-
-      els.activeResultTitle.textContent = `${state.activeResultIdx + 1}. ${record.stimulus.title}`;
-
-      const pts = record.points;
-      const clampOff = els.ctrlClampOffImage.checked;
-      const activePts = clampOff
-        ? pts.map(p => ({ ...p, relX: Math.max(0, Math.min(1, p.relX)), relY: Math.max(0, Math.min(1, p.relY)), inBounds: true }))
-        : pts.filter(p => p.inBounds);
-
-      const inPtsStrict = pts.filter(p => p.inBounds);
-      const onRatio = pts.length > 0 ? inPtsStrict.length / pts.length : 0;
-      const onTimeSec = (record.durationMs / 1000) * onRatio;
-
-      els.statOnTime.textContent = `${onTimeSec.toFixed(1)}s`;
-      els.statOnPct.textContent = `${Math.round(onRatio * 100)}% of samples`;
-
-      const quads = { tl: 0, tr: 0, bl: 0, br: 0 };
-      activePts.forEach(p => {
-        if (p.relY < 0.5) {
-          if (p.relX < 0.5) quads.tl++; else quads.tr++;
-        } else {
-          if (p.relX < 0.5) quads.bl++; else quads.br++;
-        }
-      });
-      const denom = Math.max(1, activePts.length);
-      const pct = v => `${Math.round((v / denom) * 100)}%`;
-      els.quadTLVal.textContent = pct(quads.tl); els.quadTLBar.style.width = pct(quads.tl);
-      els.quadTRVal.textContent = pct(quads.tr); els.quadTRBar.style.width = pct(quads.tr);
-      els.quadBLVal.textContent = pct(quads.bl); els.quadBLBar.style.width = pct(quads.bl);
-      els.quadBRVal.textContent = pct(quads.br); els.quadBRBar.style.width = pct(quads.br);
-
-      const clusters = clusterFixations(activePts);
-      els.statFixCount.textContent = `${clusters.length} fixation clusters`;
-      els.statFirstQuad.textContent = clusters.length > 0
-        ? getQuadrantName(clusters[0].cx, clusters[0].cy)
-        : (activePts.length > 0 ? getQuadrantName(activePts[0].relX, activePts[0].relY) : 'None');
-
-      const img = new Image();
-      img.onload = () => {
-        const canvas = els.resultCanvas;
-        const W = img.naturalWidth || 1200;
-        const H = img.naturalHeight || 750;
-        canvas.width = W;
-        canvas.height = H;
-        const ctx = canvas.getContext('2d');
-        ctx.clearRect(0, 0, W, H);
-        ctx.drawImage(img, 0, 0, W, H);
-
-        if (els.ctrlShowHeatmap.checked && activePts.length > 0) {
-          const radius = Number(els.ctrlRadius.value) * (W / 1000);
-          const opacity = Number(els.ctrlOpacity.value) / 100;
-
-          const heatCanvas = document.createElement('canvas');
-          heatCanvas.width = W;
-          heatCanvas.height = H;
-          const hCtx = heatCanvas.getContext('2d');
-
-          const alphaPerPoint = Math.max(0.06, Math.min(0.28, 12 / Math.sqrt(activePts.length)));
-          for (const p of activePts) {
-            const x = p.relX * W;
-            const y = p.relY * H;
-            const grad = hCtx.createRadialGradient(x, y, 0, x, y, radius);
-            grad.addColorStop(0, `rgba(0,0,0,${alphaPerPoint})`);
-            grad.addColorStop(1, 'rgba(0,0,0,0)');
-            hCtx.fillStyle = grad;
-            hCtx.beginPath();
-            hCtx.arc(x, y, radius, 0, Math.PI * 2);
-            hCtx.fill();
-          }
-
-          const imgData = hCtx.getImageData(0, 0, W, H);
-          const data = imgData.data;
-          for (let i = 0; i < data.length; i += 4) {
-            const a = data[i + 3];
-            if (a > 4) {
-              const lutIdx = a * 4;
-              data[i]     = COLOR_LUT[lutIdx];
-              data[i + 1] = COLOR_LUT[lutIdx + 1];
-              data[i + 2] = COLOR_LUT[lutIdx + 2];
-              data[i + 3] = Math.round(COLOR_LUT[lutIdx + 3] * opacity);
-            } else {
-              data[i + 3] = 0;
-            }
-          }
-          hCtx.putImageData(imgData, 0, 0);
-          ctx.drawImage(heatCanvas, 0, 0);
-        }
-
-        if (els.ctrlShowRaw.checked && activePts.length > 0) {
-          ctx.fillStyle = 'rgba(56, 189, 248, 0.75)';
-          for (const p of activePts) {
-            ctx.beginPath();
-            ctx.arc(p.relX * W, p.relY * H, Math.max(2.5, W * 0.003), 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-
-        if (els.ctrlShowScanpath.checked && clusters.length > 0) {
-          ctx.save();
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-          ctx.lineWidth = Math.max(2, W * 0.0025);
-          ctx.beginPath();
-          clusters.forEach((c, idx) => {
-            const x = c.cx * W, y = c.cy * H;
-            if (idx === 0) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
-          });
-          ctx.stroke();
-
-          clusters.forEach((c, idx) => {
-            const x = c.cx * W, y = c.cy * H;
-            const r = Math.max(14, Math.min(34, 12 + Math.sqrt(c.count) * 4)) * (W / 1200);
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-            ctx.strokeStyle = '#38bdf8';
-            ctx.lineWidth = Math.max(2, W * 0.0025);
-            ctx.beginPath();
-            ctx.arc(x, y, r, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.stroke();
-
-            ctx.fillStyle = '#ffffff';
-            ctx.font = `bold ${Math.round(r * 0.95)}px Inter, sans-serif`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(String(idx + 1), x, y + 1);
-          });
-          ctx.restore();
-        }
-      };
-      img.src = record.stimulus.dataUrl;
-    }
-
-    // =========================================================================
-    // 11. EXPORT ACTIONS (PNG & CSV)
-    // =========================================================================
-    function downloadHeatmapPNG() {
-      const record = state.sessionData[state.activeResultIdx];
-      if (!record) return;
-      const link = document.createElement('a');
-      link.download = `gaze-heatmap-${state.activeResultIdx + 1}-${record.stimulus.title.toLowerCase().replace(/\s+/g, '-')}.png`;
-      link.href = els.resultCanvas.toDataURL('image/png');
-      link.click();
-    }
-
-    function exportRawCSV() {
-      const rows = [['image_index', 'image_title', 'timestamp_ms', 'rel_x', 'rel_y', 'in_bounds']];
-      state.sessionData.forEach((d, idx) => {
-        d.points.forEach(p => {
-          rows.push([
-            idx + 1,
-            `"${d.stimulus.title.replace(/"/g, '""')}"`,
-            p.t,
-            p.relX.toFixed(4),
-            p.relY.toFixed(4),
-            p.inBounds ? 'true' : 'false'
-          ]);
-        });
-      });
-      const blob = new Blob([rows.map(r => r.join(',')).join('\n')], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `gazetrack-session-${Date.now()}.csv`;
-      link.click();
-      URL.revokeObjectURL(url);
-      showToast('Exported raw gaze CSV.', 'success');
-    }
-
-    // =========================================================================
-    // 12. EVENT LISTENERS & INITIALIZATION
-    // =========================================================================
-    function setSimMode(enabled) {
-      state.simMode = enabled;
-      els.toggleSimMode.checked = enabled;
-      els.simPreviewOverlay.classList.toggle('hidden', !enabled);
-      if (enabled) {
-        els.enableCamOverlay.classList.add('hidden');
-        els.camErrorOverlay.classList.add('hidden');
-        stopTrackingAndCamera();
-        startTrackingLoop();
-      } else {
-        els.enableCamOverlay.classList.remove('hidden');
-      }
-      updateStatusPills();
-    }
-
-    window.addEventListener('pointermove', e => {
-      state.pointerNorm.x = Math.max(0, Math.min(1, e.clientX / window.innerWidth));
-      state.pointerNorm.y = Math.max(0, Math.min(1, e.clientY / window.innerHeight));
-    }, { passive: true });
-    window.addEventListener('pointerdown', e => {
-      state.pointerNorm.x = Math.max(0, Math.min(1, e.clientX / window.innerWidth));
-      state.pointerNorm.y = Math.max(0, Math.min(1, e.clientY / window.innerHeight));
-    }, { passive: true });
-
-    // User-Gesture Camera Enable & Retry
-    document.getElementById('btn-enable-camera').addEventListener('click', () => initCameraAndAI());
-    document.getElementById('btn-retry-cam').addEventListener('click', () => initCameraAndAI());
-    document.getElementById('btn-enable-sim').addEventListener('click', () => setSimMode(true));
-
-    els.toggleSimMode.addEventListener('change', e => setSimMode(e.target.checked));
-    els.toggleForceCpu.addEventListener('change', async e => {
-      state.forceCpu = e.target.checked;
-      els.delegateStatusLabel.textContent = state.forceCpu ? 'CPU' : 'Auto GPU→CPU';
-      if (state.faceLandmarker) {
-        try { state.faceLandmarker.close(); } catch (_) {}
-        state.faceLandmarker = null;
-        state.aiReady = false;
-      }
-      if (!state.simMode && state.cameraLive) {
-        logDebug(`Delegate mode changed to ${state.forceCpu ? 'CPU' : 'Auto GPU→CPU'}. Reinitializing...`, 'info');
-        await initCameraAndAI();
-      } else {
-        updateStatusPills();
-      }
-    });
-
-    // Debug Log Drawer Controls
-    document.getElementById('btn-toggle-debug').addEventListener('click', () => els.debugDrawer.classList.toggle('hidden'));
-    document.getElementById('btn-close-log').addEventListener('click', () => els.debugDrawer.classList.add('hidden'));
-    document.getElementById('btn-clear-log').addEventListener('click', () => {
-      state.debugLogs = [];
-      els.debugLogList.innerHTML = '';
-      els.debugCountBadge.textContent = '0';
-    });
-    document.getElementById('btn-copy-log').addEventListener('click', () => {
-      const text = state.debugLogs.map(l => `[${l.ts}] [${l.level.toUpperCase()}] ${l.message}`).join('\n');
-      const ta = document.createElement('textarea');
-      ta.value = text || 'No log entries yet.';
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      try {
-        document.execCommand('copy');
-        showToast('Debug log copied to clipboard.', 'success');
-      } catch (_) {
-        showToast('Could not copy log.', 'error');
-      }
-      ta.remove();
-    });
-
+<!-- ... existing code ... -->
     // Settings
     els.settingDuration.addEventListener('input', e => {
       state.durationSec = Number(e.target.value);
       els.settingDurationVal.textContent = `${state.durationSec}s`;
       renderStimuliGrid();
     });
-    els.settingHideDot.addEventListener('change', e => { state.hideDotDuringStudy = e.target.checked; });
+    els.settingShowDot.addEventListener('change', e => {
+      state.showDotDuringStudy = e.target.checked;
+      updateStudyDotPill();
+    });
     els.settingFixationCross.addEventListener('change', e => { state.useFixationCross = e.target.checked; });
-
-    // Custom Image Upload
-    els.inputUpload.addEventListener('change', async e => {
-      const files = Array.from(e.target.files || []);
-      if (!files.length) return;
-      for (const file of files) {
-        const dataUrl = await new Promise(resolve => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result);
-          reader.readAsDataURL(file);
-        });
-        state.stimuli.push({
-          id: `custom-${Date.now()}-${Math.random()}`,
-          title: file.name.replace(/\.[^/.]+$/, ''),
-          dataUrl
-        });
-      }
-      e.target.value = '';
-      renderStimuliGrid();
-      showToast(`Added ${files.length} image(s).`, 'success');
+    els.settingFullscreen.addEventListener('change', e => { state.useFullscreen = e.target.checked; });
+    els.btnToggleStudyDot.addEventListener('click', () => {
+      state.showDotDuringStudy = !state.showDotDuringStudy;
+      els.settingShowDot.checked = state.showDotDuringStudy;
+      updateStudyDotPill();
     });
-
-    document.getElementById('btn-reset-stimuli').addEventListener('click', () => {
-      state.stimuli = generateBuiltInStimuli();
-      renderStimuliGrid();
-      showToast('Restored default stimuli.', 'info');
-    });
-
-    // Workflow Navigation
-    els.btnStartCalibration.addEventListener('click', startCalibration);
-    document.getElementById('btn-cancel-calibration').addEventListener('click', () => switchView('setup'));
-    els.calTarget.addEventListener('click', handleCalTargetClick);
-    document.getElementById('btn-recalibrate').addEventListener('click', startCalibration);
-    document.getElementById('btn-begin-study').addEventListener('click', startStudy);
-    document.getElementById('btn-abort-study').addEventListener('click', finishStudy);
-
-    // Results Controls
-    [els.ctrlShowHeatmap, els.ctrlShowScanpath, els.ctrlShowRaw, els.ctrlClampOffImage].forEach(el => {
-      el.addEventListener('change', renderActiveResultCanvas);
-    });
-    els.ctrlRadius.addEventListener('input', e => {
-      els.ctrlRadiusVal.textContent = `${e.target.value}px`;
-      renderActiveResultCanvas();
-    });
-    els.ctrlOpacity.addEventListener('input', e => {
-      els.ctrlOpacityVal.textContent = `${e.target.value}%`;
-      renderActiveResultCanvas();
-    });
-    document.getElementById('btn-download-png').addEventListener('click', downloadHeatmapPNG);
-    document.getElementById('btn-export-csv').addEventListener('click', exportRawCSV);
-    document.getElementById('btn-new-session').addEventListener('click', () => switchView('setup'));
-
-    // Bootstrap
-    els.toggleForceCpu.checked = state.forceCpu;
-    els.delegateStatusLabel.textContent = state.forceCpu ? 'CPU' : 'Auto GPU→CPU';
-    logDebug(`Boot: secureContext=${window.isSecureContext}, mobileCPU=${state.forceCpu}`, 'info');
-    state.stimuli = generateBuiltInStimuli();
-    renderStimuliGrid();
-    updateStatusPills();
-  </script>
-</body>
-</html>
+<!-- ... existing code ... -->
