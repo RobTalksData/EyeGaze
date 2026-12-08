@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>GazeTrack Studio — Rapid Prototype</title>
+  <title>Gaze Confirmation Test</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     :root { color-scheme: dark; }
@@ -16,22 +16,20 @@
       -webkit-user-select: none;
     }
     .glass {
-      background: rgba(17, 24, 39, 0.78);
+      background: rgba(17, 24, 39, 0.82);
       backdrop-filter: blur(12px);
       border: 1px solid rgba(148, 163, 184, 0.16);
     }
-    /* Docked PiP so Android Chrome never suspends video decoding */
     .pip-docked {
       position: fixed !important;
       bottom: 14px !important;
       left: 14px !important;
-      width: 72px !important;
-      height: 96px !important;
+      width: 68px !important;
+      height: 90px !important;
       z-index: 45 !important;
       border-radius: 10px !important;
       overflow: hidden !important;
       border: 1px solid rgba(148, 163, 184, 0.35) !important;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5) !important;
       pointer-events: none !important;
       opacity: 0.85;
     }
@@ -50,42 +48,32 @@
     }
     #gazeDot {
       position: fixed;
-      width: 22px;
-      height: 22px;
+      width: 20px;
+      height: 20px;
       border-radius: 9999px;
       background: rgba(56, 189, 248, 0.45);
       border: 2px solid #38bdf8;
-      box-shadow: 0 0 14px rgba(56, 189, 248, 0.85);
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.9);
       transform: translate(-50%, -50%);
       pointer-events: none;
       z-index: 70;
       display: none;
       will-change: left, top;
     }
-    #gazeDot::after {
-      content: "";
-      position: absolute;
-      top: 50%; left: 50%;
-      width: 4px; height: 4px;
-      border-radius: 9999px;
-      background: #fff;
-      transform: translate(-50%, -50%);
-    }
   </style>
 </head>
 <body class="min-h-screen antialiased">
 
-  <!-- Live Gaze Indicator -->
   <div id="gazeDot"></div>
 
-  <!-- Persistent Video Container (stays mounted & visible across all views) -->
+  <!-- Persistent Camera Box -->
   <div id="cameraStage" class="hidden">
-    <div id="cameraBox" class="relative w-full aspect-[4/3] max-h-64 bg-slate-950 rounded-xl overflow-hidden border border-slate-800 flex items-center justify-center">
+    <div id="cameraBox" class="relative w-full aspect-[4/3] max-h-60 bg-slate-950 rounded-xl overflow-hidden border border-slate-800 flex items-center justify-center">
       <video id="webcam" autoplay playsinline webkit-playsinline muted class="w-full h-full object-cover scale-x-[-1]"></video>
       <canvas id="faceOverlay" class="absolute inset-0 w-full h-full pointer-events-none scale-x-[-1]"></canvas>
       <div id="cameraPrompt" class="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/85 p-4 text-center gap-3">
-        <p class="text-sm text-slate-300 max-w-xs">Tap below to start the front camera and load MediaPipe FaceLandmarker.</p>
-        <button id="btnEnableCam" class="px-5 py-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm shadow-lg transition">
+        <p class="text-sm text-slate-300 max-w-xs">Tap to start the front camera and MediaPipe FaceLandmarker.</p>
+        <button id="btnEnableCam" class="px-5 py-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm shadow-lg">
           Enable Camera
         </button>
       </div>
@@ -93,22 +81,16 @@
   </div>
 
   <!-- ==================== 1. SETUP VIEW ==================== -->
-  <main id="viewSetup" class="max-w-3xl mx-auto px-4 py-6 pb-24 space-y-5">
-    <header class="flex items-center justify-between gap-3">
-      <div>
-        <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-white">GazeTrack Studio</h1>
-        <p class="text-xs sm:text-sm text-slate-400">On-device webcam eye tracking &amp; gaze heatmap prototype</p>
-      </div>
-      <span id="badgeMode" class="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700">
-        Camera Mode
-      </span>
+  <main id="viewSetup" class="max-w-xl mx-auto px-4 py-6 pb-24 space-y-4">
+    <header>
+      <h1 class="text-xl font-bold text-white">Gaze Confirmation Test</h1>
+      <p class="text-xs text-slate-400">Closed-loop target acquisition &amp; deviation diagnostic</p>
     </header>
 
-    <!-- Camera Preview Card -->
     <section class="glass rounded-2xl p-4 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-sm font-semibold text-slate-200">1. Camera &amp; AI Status</h2>
-        <div class="flex flex-wrap gap-1.5 text-[11px] font-medium">
+        <span class="text-sm font-semibold text-slate-200">Camera &amp; AI</span>
+        <div class="flex gap-1.5 text-[11px] font-medium">
           <span id="pillCam" class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">Camera: Off</span>
           <span id="pillAI" class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">AI: Idle</span>
           <span id="pillFace" class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">Face: None</span>
@@ -117,54 +99,22 @@
 
       <div id="setupCameraMount"></div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-xs">
-        <label class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-900/80 border border-slate-800 cursor-pointer">
-          <span class="text-slate-300">Force CPU Mode (recommended on Android)</span>
+      <div class="space-y-2 text-xs pt-1">
+        <label class="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-900/80 border border-slate-800">
+          <span class="text-slate-300">Force CPU Mode (Android)</span>
           <input id="chkForceCPU" type="checkbox" class="accent-sky-500 w-4 h-4" />
         </label>
-        <label class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-900/80 border border-slate-800 cursor-pointer">
-          <span class="text-slate-300">Mouse / Touch Simulation Mode</span>
-          <input id="chkSimMode" type="checkbox" class="accent-sky-500 w-4 h-4" />
-        </label>
-      </div>
-    </section>
-
-    <!-- Session Config Card -->
-    <section class="glass rounded-2xl p-4 space-y-4">
-      <div class="flex items-center justify-between">
-        <h2 class="text-sm font-semibold text-slate-200">2. Image Sequence &amp; Options</h2>
-        <label class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 cursor-pointer border border-slate-700">
-          + Upload Images
-          <input id="fileImages" type="file" accept="image/*" multiple class="hidden" />
-        </label>
-      </div>
-
-      <div id="stimulusList" class="grid grid-cols-3 gap-2"></div>
-
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
         <div class="px-3 py-2 rounded-lg bg-slate-900/80 border border-slate-800 space-y-1">
           <div class="flex justify-between text-slate-300">
-            <span>Seconds per image</span>
-            <span id="lblDuration" class="font-semibold text-sky-400">10s</span>
+            <span>Target Hit Radius (tolerance)</span>
+            <span id="lblRadius" class="font-mono text-sky-400">18%</span>
           </div>
-          <input id="rngDuration" type="range" min="3" max="30" value="10" class="w-full accent-sky-500" />
+          <input id="rngHitRadius" type="range" min="8" max="30" value="18" class="w-full accent-sky-500" />
         </div>
-        <label class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-900/80 border border-slate-800 cursor-pointer">
-          <span class="text-slate-300">1.5s center fixation cross</span>
-          <input id="chkFixation" type="checkbox" checked class="accent-sky-500 w-4 h-4" />
-        </label>
-        <label class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-900/80 border border-slate-800 cursor-pointer">
-          <span class="text-slate-300">Show live gaze dot during recording</span>
-          <input id="chkLiveDot" type="checkbox" checked class="accent-sky-500 w-4 h-4" />
-        </label>
-        <label class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-900/80 border border-slate-800 cursor-pointer">
-          <span class="text-slate-300">Fullscreen during test</span>
-          <input id="chkFullscreen" type="checkbox" checked class="accent-sky-500 w-4 h-4" />
-        </label>
       </div>
 
-      <button id="btnStartCalibration" disabled
-        class="w-full py-3 rounded-xl font-semibold text-sm bg-sky-500 hover:bg-sky-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 transition shadow-lg">
+      <button id="btnStartCal" disabled
+        class="w-full py-3 rounded-xl font-semibold text-sm bg-sky-500 hover:bg-sky-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 transition">
         Start 9-Point Calibration
       </button>
     </section>
@@ -172,324 +122,150 @@
 
   <!-- ==================== 2. CALIBRATION VIEW ==================== -->
   <section id="viewCalibrate" class="fixed inset-0 bg-slate-950 z-40 hidden">
-    <!-- Non-blocking centered HUD card -->
-    <div id="calHud" class="fixed left-1/2 -translate-x-1/2 top-[28%] w-[88%] max-w-sm glass rounded-2xl p-3.5 text-center space-y-2 pointer-events-none z-50 transition-opacity duration-500">
+    <div class="fixed left-1/2 -translate-x-1/2 top-[28%] w-[88%] max-w-sm glass rounded-2xl p-3.5 text-center space-y-2 pointer-events-none z-50">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-xs font-semibold text-sky-400">9-Point Calibration</span>
+        <span class="text-xs font-semibold text-sky-400">Calibration</span>
         <span id="calProgressText" class="text-xs font-mono text-slate-300">Point 1 / 9</span>
-        <button id="btnCancelCal" class="pointer-events-auto px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs border border-slate-700">
+        <button id="btnCancelCal" class="pointer-events-auto px-2.5 py-1 rounded-md bg-slate-800 text-slate-200 text-xs border border-slate-700">
           Cancel
         </button>
       </div>
       <p id="calInstruction" class="text-xs text-slate-300 transition-opacity duration-500">
-        Keep your head steady, look directly at the pulsing dot, and <strong>tap it</strong>.
+        Look directly at the pulsing dot and <strong>tap it</strong>.
       </p>
       <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
         <div id="calProgressBar" class="h-full bg-sky-400 transition-all duration-300" style="width: 0%"></div>
       </div>
     </div>
 
-    <!-- High-z-index 56x56px tap target -->
     <button id="calDot"
-      class="fixed z-[60] -translate-x-1/2 -translate-y-1/2 w-14 h-14 flex items-center justify-center rounded-full focus:outline-none touch-manipulation">
+      class="fixed z-[60] -translate-x-1/2 -translate-y-1/2 w-14 h-14 flex items-center justify-center rounded-full touch-manipulation">
       <span class="cal-pulse relative w-6 h-6 rounded-full bg-sky-400 border-2 border-white shadow-[0_0_20px_rgba(56,189,248,0.9)] flex items-center justify-center">
         <span class="w-1.5 h-1.5 rounded-full bg-slate-950"></span>
       </span>
     </button>
   </section>
 
-  <!-- ==================== 3. VERIFY CALIBRATION VIEW ==================== -->
-  <section id="viewVerify" class="fixed inset-0 bg-slate-950 z-40 hidden">
-    <!-- Dashed stimulus frame preview -->
-    <div class="fixed inset-x-4 top-1/2 -translate-y-1/2 aspect-[16/10] max-h-[60vh] mx-auto border border-dashed border-slate-700/80 rounded-xl pointer-events-none"></div>
+  <!-- ==================== 3. CONFIRMATION TEST VIEW ==================== -->
+  <section id="viewConfirm" class="fixed inset-0 bg-slate-950 z-40 hidden">
+    <!-- Vector Canvas (draws dashed error line + target ring + dwell arc) -->
+    <canvas id="confirmCanvas" class="fixed inset-0 w-full h-full pointer-events-none z-40"></canvas>
 
-    <!-- 5 static verification targets -->
-    <div class="fixed left-[12%] top-[14%] -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full border-2 border-amber-400/80 pointer-events-none"></div>
-    <div class="fixed left-[88%] top-[14%] -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full border-2 border-amber-400/80 pointer-events-none"></div>
-    <div class="fixed left-[50%] top-[50%] -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full border-2 border-amber-400/80 pointer-events-none"></div>
-    <div class="fixed left-[12%] top-[78%] -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full border-2 border-amber-400/80 pointer-events-none"></div>
-    <div class="fixed left-[88%] top-[78%] -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full border-2 border-amber-400/80 pointer-events-none"></div>
-
-    <div class="fixed left-1/2 -translate-x-1/2 bottom-16 w-[90%] max-w-md glass rounded-2xl p-4 space-y-3 text-center z-50">
-      <div>
-        <h2 class="text-sm font-semibold text-white">Verify Calibration</h2>
-        <p class="text-xs text-slate-400">Look at the 5 amber rings. Confirm the blue dot follows your eyes.</p>
+    <!-- Compact Floating Control Bar -->
+    <div class="fixed left-1/2 -translate-x-1/2 bottom-16 w-[92%] max-w-md glass rounded-2xl p-3 space-y-2.5 z-50">
+      <div class="flex items-center justify-between text-xs">
+        <span id="confLabel" class="font-semibold text-white">Target 1 / 5: Center</span>
+        <span id="confErrLive" class="font-mono text-amber-300">ΔX: --  ΔY: --</span>
       </div>
-      <div class="flex justify-center gap-4 text-[11px] font-mono text-slate-300">
-        <span id="verifyCoords">Gaze: (---, ---)</span>
-        <span id="verifyRmse" class="text-sky-400">RMSE: --</span>
-      </div>
-      <div class="flex gap-2">
-        <button id="btnRecalibrate" class="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700">
-          Recalibrate
+      <div class="flex gap-2 text-xs">
+        <button id="btnAnchorPoint" class="flex-1 py-2 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-semibold border border-amber-500/40">
+          Anchor Here (Fix Drift)
         </button>
-        <button id="btnBeginSequence" class="flex-1 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold">
-          Start Image Sequence
+        <button id="btnSkipTarget" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">
+          Skip
         </button>
       </div>
     </div>
   </section>
 
-  <!-- ==================== 4. STIMULUS VIEWER ==================== -->
-  <section id="viewStimulus" class="fixed inset-0 bg-black z-40 hidden flex flex-col">
-    <!-- Top bar -->
-    <div class="flex items-center justify-between gap-2 px-3 py-2 bg-slate-950/90 border-b border-slate-800/80 text-xs z-50">
-      <div class="truncate font-medium text-slate-200" id="stimTitle">Image 1 / 3</div>
-      <div class="flex items-center gap-2 shrink-0">
-        <button id="btnToggleLiveDot" class="px-2.5 py-1 rounded-full bg-slate-800 text-sky-300 border border-slate-700 text-[11px] font-medium">
-          Gaze Dot: ON
-        </button>
-        <span id="stimTimer" class="font-mono font-semibold text-sky-400 w-10 text-right">10.0s</span>
-      </div>
-    </div>
-
-    <!-- Image Stage -->
-    <div class="relative flex-1 w-full h-full flex items-center justify-center overflow-hidden">
-      <img id="stimImg" alt="Stimulus" class="w-full h-full object-contain" />
-      <div id="fixationCross" class="hidden absolute inset-0 bg-black flex items-center justify-center text-4xl font-light text-slate-300">+</div>
-    </div>
-  </section>
-
-  <!-- ==================== 5. RESULTS / HEATMAP DASHBOARD ==================== -->
-  <section id="viewResults" class="max-w-4xl mx-auto px-4 py-6 pb-24 space-y-5 hidden">
-    <header class="flex flex-wrap items-center justify-between gap-3">
+  <!-- ==================== 4. RESULTS VIEW ==================== -->
+  <section id="viewResults" class="max-w-xl mx-auto px-4 py-6 pb-24 space-y-4 hidden">
+    <header class="flex items-center justify-between">
       <div>
-        <h1 class="text-xl font-bold text-white">Gaze Heatmap Breakdown</h1>
-        <p class="text-xs text-slate-400">Post-session spatial attention analysis and fixation scanpaths.</p>
+        <h1 class="text-xl font-bold text-white">Confirmation Breakdown</h1>
+        <p class="text-xs text-slate-400">Measured gaze accuracy across screen zones</p>
       </div>
-      <div class="flex gap-2">
-        <button id="btnExportCSV" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700">
-          Export Raw CSV
-        </button>
-        <button id="btnNewSession" class="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold">
-          Run New Session
-        </button>
-      </div>
+      <button id="btnRestart" class="px-3.5 py-2 rounded-lg bg-sky-500 text-slate-950 text-xs font-semibold">
+        Run Again
+      </button>
     </header>
 
-    <!-- Summary KPIs -->
-    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+    <div class="grid grid-cols-3 gap-2.5">
       <div class="glass rounded-xl p-3">
-        <div class="text-[11px] text-slate-400">Images Completed</div>
-        <div id="kpiImages" class="text-lg font-bold text-white">0</div>
+        <div class="text-[11px] text-slate-400">Confirmed</div>
+        <div id="resConfirmed" class="text-lg font-bold text-emerald-400">0 / 5</div>
       </div>
       <div class="glass rounded-xl p-3">
-        <div class="text-[11px] text-slate-400">Total Valid Samples</div>
-        <div id="kpiSamples" class="text-lg font-bold text-white">0</div>
+        <div class="text-[11px] text-slate-400">Avg Error X</div>
+        <div id="resErrX" class="text-lg font-bold text-sky-400">0%</div>
       </div>
       <div class="glass rounded-xl p-3">
-        <div class="text-[11px] text-slate-400">On-Image Attention</div>
-        <div id="kpiOnImage" class="text-lg font-bold text-emerald-400">0%</div>
-      </div>
-      <div class="glass rounded-xl p-3">
-        <div class="text-[11px] text-slate-400">Avg Sampling Rate</div>
-        <div id="kpiHz" class="text-lg font-bold text-sky-400">0 Hz</div>
+        <div class="text-[11px] text-slate-400">Avg Error Y</div>
+        <div id="resErrY" class="text-lg font-bold text-amber-400">0%</div>
       </div>
     </div>
 
-    <!-- Image Tabs -->
-    <div id="resultTabs" class="flex flex-wrap gap-2"></div>
-
-    <!-- Heatmap Canvas Card -->
-    <div class="glass rounded-2xl p-4 space-y-3">
-      <div class="flex items-center justify-between gap-2">
-        <h2 id="resImgTitle" class="text-sm font-semibold text-white">Image</h2>
-        <button id="btnDownloadPNG" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs border border-slate-700">
-          Download Heatmap PNG
-        </button>
-      </div>
-
-      <div class="relative w-full bg-slate-950 rounded-xl overflow-hidden border border-slate-800 flex items-center justify-center">
-        <canvas id="heatmapCanvas" class="w-full h-auto block"></canvas>
-      </div>
-
-      <!-- Controls -->
-      <div class="flex flex-wrap items-center justify-between gap-3 text-xs pt-1">
-        <div class="flex flex-wrap items-center gap-3">
-          <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkLayerHeat" type="checkbox" checked class="accent-sky-500" /> Heatmap</label>
-          <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkLayerScan" type="checkbox" class="accent-sky-500" /> Scanpath</label>
-          <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkLayerRaw" type="checkbox" class="accent-sky-500" /> Raw Points</label>
-          <label class="flex items-center gap-1.5 cursor-pointer text-amber-300"><input id="chkClampOff" type="checkbox" class="accent-amber-400" /> Clamp Off-Image</label>
-        </div>
-        <div class="flex items-center gap-4">
-          <label class="flex items-center gap-2">
-            <span class="text-slate-400">Radius</span>
-            <input id="rngRadius" type="range" min="15" max="80" value="40" class="w-20 accent-sky-500" />
-          </label>
-          <label class="flex items-center gap-2">
-            <span class="text-slate-400">Opacity</span>
-            <input id="rngOpacity" type="range" min="20" max="100" value="75" class="w-20 accent-sky-500" />
-          </label>
-        </div>
-      </div>
-    </div>
-
-    <!-- Image Analytics -->
-    <div class="glass rounded-2xl p-4 space-y-4">
-      <h3 class="text-sm font-semibold text-white">Image Analytics</h3>
-      <div class="grid grid-cols-2 gap-3 text-xs">
-        <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800">
-          <div class="text-slate-400">On-Image Time</div>
-          <div id="statOnTime" class="text-base font-bold text-white">0.0s</div>
-          <div id="statOnPct" class="text-[11px] text-emerald-400">0% of samples</div>
-        </div>
-        <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800">
-          <div class="text-slate-400">First Fixation</div>
-          <div id="statFirstFix" class="text-base font-bold text-sky-400">None</div>
-          <div id="statFixCount" class="text-[11px] text-slate-400">0 fixation clusters</div>
-        </div>
-      </div>
-
-      <div class="space-y-2 text-xs">
-        <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Quadrant Attention</div>
-        <div id="quadrantBars" class="space-y-2"></div>
-      </div>
+    <div class="glass rounded-2xl p-4 overflow-x-auto">
+      <table class="w-full text-left text-xs">
+        <thead class="text-slate-400 border-b border-slate-800">
+          <tr>
+            <th class="pb-2">Zone</th>
+            <th class="pb-2">Status</th>
+            <th class="pb-2">Err X</th>
+            <th class="pb-2">Err Y</th>
+            <th class="pb-2">Time</th>
+          </tr>
+        </thead>
+        <tbody id="resTableBody" class="divide-y divide-slate-800/70 font-mono"></tbody>
+      </table>
     </div>
   </section>
 
-  <!-- ==================== FLOATING DEBUG LOG ==================== -->
+  <!-- ==================== DEBUG LOG ==================== -->
   <button id="btnToggleLog"
-    class="fixed bottom-4 right-4 z-[80] px-3 py-2 rounded-full glass text-xs font-medium text-slate-200 flex items-center gap-2 shadow-xl">
-    <span>Debug Log</span>
+    class="fixed bottom-4 right-4 z-[80] px-3 py-2 rounded-full glass text-xs font-medium text-slate-200 flex items-center gap-2">
+    <span>Debug</span>
     <span id="logCount" class="px-1.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 font-mono text-[10px]">0</span>
   </button>
-
-  <div id="logDrawer" class="fixed inset-x-3 bottom-16 max-h-[50vh] z-[80] glass rounded-2xl p-3 hidden flex flex-col gap-2 shadow-2xl">
-    <div class="flex items-center justify-between border-b border-slate-800 pb-2">
-      <span class="text-xs font-semibold text-slate-200">Diagnostic Log</span>
+  <div id="logDrawer" class="fixed inset-x-3 bottom-16 max-h-[45vh] z-[80] glass rounded-2xl p-3 hidden flex flex-col gap-2">
+    <div class="flex items-center justify-between border-b border-slate-800 pb-2 text-xs">
+      <span class="font-semibold text-slate-200">Log</span>
       <div class="flex gap-2">
-        <button id="btnCopyLog" class="px-2.5 py-1 rounded bg-sky-500/20 text-sky-300 text-xs">Copy</button>
-        <button id="btnClearLog" class="px-2.5 py-1 rounded bg-slate-800 text-slate-300 text-xs">Clear</button>
-        <button id="btnCloseLog" class="px-2.5 py-1 rounded bg-slate-800 text-slate-300 text-xs">Close</button>
+        <button id="btnCopyLog" class="px-2 py-1 rounded bg-sky-500/20 text-sky-300">Copy</button>
+        <button id="btnCloseLog" class="px-2 py-1 rounded bg-slate-800 text-slate-300">Close</button>
       </div>
     </div>
-    <div id="logEntries" class="overflow-y-auto font-mono text-[11px] space-y-1 max-h-[36vh] select-text"></div>
+    <div id="logEntries" class="overflow-y-auto font-mono text-[11px] space-y-1 max-h-[32vh] select-text"></div>
   </div>
 
   <script type="module">
     import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 
-    /* ==================== DIAGNOSTIC LOGGER ==================== */
-    const logBuffer = [];
-    const logEntriesEl = document.getElementById("logEntries");
-    const logCountEl = document.getElementById("logCount");
-
+    /* ==================== LOGGER ==================== */
+    const logBuf = [];
     function log(msg, level = "INFO") {
-      const ts = new Date().toTimeString().slice(0, 8);
-      const line = `[${ts}] [${level}] ${msg}`;
-      logBuffer.push(line);
-      logCountEl.textContent = logBuffer.length;
-      const div = document.createElement("div");
-      const color = level === "ERROR" ? "text-rose-400" : level === "WARN" ? "text-amber-300" : level === "SUCCESS" ? "text-emerald-400" : "text-slate-300";
-      div.className = color + " break-all";
-      div.textContent = line;
-      logEntriesEl.appendChild(div);
-      logEntriesEl.scrollTop = logEntriesEl.scrollHeight;
+      const line = `[${new Date().toTimeString().slice(0, 8)}] [${level}] ${msg}`;
+      logBuf.push(line);
+      document.getElementById("logCount").textContent = logBuf.length;
+      const d = document.createElement("div");
+      d.className = (level === "ERROR" ? "text-rose-400" : level === "SUCCESS" ? "text-emerald-400" : "text-slate-300") + " break-all";
+      d.textContent = line;
+      const box = document.getElementById("logEntries");
+      box.appendChild(d);
+      box.scrollTop = box.scrollHeight;
     }
-
-    window.onerror = (m, s, l, c) => log(`Uncaught: ${m} (${l}:${c})`, "ERROR");
-    window.onunhandledrejection = (e) => log(`Unhandled Promise: ${e.reason}`, "ERROR");
-
+    window.onerror = (m, s, l) => log(`Error: ${m} (L${l})`, "ERROR");
     document.getElementById("btnToggleLog").onclick = () => document.getElementById("logDrawer").classList.toggle("hidden");
     document.getElementById("btnCloseLog").onclick = () => document.getElementById("logDrawer").classList.add("hidden");
-    document.getElementById("btnClearLog").onclick = () => { logBuffer.length = 0; logEntriesEl.innerHTML = ""; logCountEl.textContent = "0"; };
-    document.getElementById("btnCopyLog").onclick = async () => {
-      try { await navigator.clipboard.writeText(logBuffer.join("\n")); log("Log copied to clipboard.", "SUCCESS"); }
-      catch { log("Clipboard copy blocked by browser.", "WARN"); }
-    };
-
-    /* ==================== BUILT-IN 1200x750 SVG STIMULI ==================== */
-    function svgDataUrl(svg) { return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.trim()); }
-
-    const BUILTIN_STIMULI = [
-      {
-        title: "1. Landing Page Wireframe",
-        src: svgDataUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="750" viewBox="0 0 1200 750">
-          <rect width="1200" height="750" fill="#0f172a"/>
-          <rect x="40" y="30" width="1120" height="64" rx="12" fill="#1e293b"/>
-          <circle cx="84" cy="62" r="16" fill="#38bdf8"/>
-          <rect x="120" y="52" width="140" height="20" rx="6" fill="#cbd5e1"/>
-          <rect x="960" y="44" width="170" height="36" rx="8" fill="#38bdf8"/>
-          <rect x="70" y="150" width="520" height="54" rx="10" fill="#f8fafc"/>
-          <rect x="70" y="224" width="440" height="26" rx="6" fill="#94a3b8"/>
-          <rect x="70" y="264" width="380" height="26" rx="6" fill="#64748b"/>
-          <rect x="70" y="330" width="220" height="60" rx="12" fill="#22c55e"/>
-          <rect x="640" y="140" width="490" height="310" rx="18" fill="#1e293b" stroke="#38bdf8" stroke-width="3"/>
-          <circle cx="885" cy="295" r="90" fill="#38bdf8" opacity="0.25"/>
-          <polygon points="860,250 935,295 860,340" fill="#38bdf8"/>
-          <rect x="70" y="500" width="320" height="190" rx="14" fill="#1e293b"/>
-          <rect x="440" y="500" width="320" height="190" rx="14" fill="#1e293b"/>
-          <rect x="810" y="500" width="320" height="190" rx="14" fill="#1e293b"/>
-        </svg>`)
-      },
-      {
-        title: "2. E-Commerce Product Grid",
-        src: svgDataUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="750" viewBox="0 0 1200 750">
-          <rect width="1200" height="750" fill="#111827"/>
-          <rect x="40" y="30" width="1120" height="60" rx="10" fill="#1f2937"/>
-          <rect x="60" y="120" width="250" height="280" rx="14" fill="#1f2937"/>
-          <circle cx="185" cy="220" r="65" fill="#f43f5e"/>
-          <rect x="90" y="320" width="190" height="24" rx="6" fill="#e5e7eb"/>
-          <rect x="340" y="120" width="250" height="280" rx="14" fill="#1f2937"/>
-          <rect x="400" y="160" width="130" height="130" rx="18" fill="#38bdf8"/>
-          <rect x="370" y="320" width="190" height="24" rx="6" fill="#e5e7eb"/>
-          <rect x="620" y="120" width="250" height="280" rx="14" fill="#1f2937" stroke="#f59e0b" stroke-width="4"/>
-          <polygon points="745,155 815,285 675,285" fill="#f59e0b"/>
-          <rect x="650" y="320" width="190" height="24" rx="6" fill="#fbbf24"/>
-          <rect x="900" y="120" width="250" height="280" rx="14" fill="#1f2937"/>
-          <circle cx="1025" cy="220" r="65" fill="#10b981"/>
-          <rect x="930" y="320" width="190" height="24" rx="6" fill="#e5e7eb"/>
-          <rect x="60" y="435" width="1090" height="260" rx="16" fill="#1e293b"/>
-          <rect x="110" y="490" width="420" height="44" rx="8" fill="#f8fafc"/>
-          <rect x="110" y="560" width="260" height="58" rx="12" fill="#f59e0b"/>
-        </svg>`)
-      },
-      {
-        title: "3. Visual Focal Scene",
-        src: svgDataUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="750" viewBox="0 0 1200 750">
-          <defs>
-            <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#0f172a"/><stop offset="100%" stop-color="#312e81"/>
-            </linearGradient>
-            <radialGradient id="sun"><stop offset="0%" stop-color="#fef08a"/><stop offset="60%" stop-color="#f59e0b"/><stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/></radialGradient>
-          </defs>
-          <rect width="1200" height="520" fill="url(#sky)"/>
-          <circle cx="880" cy="210" r="145" fill="url(#sun)"/>
-          <polygon points="0,520 260,310 520,520" fill="#1e1b4b"/>
-          <polygon points="380,520 720,270 1050,520" fill="#1e1b4b"/>
-          <rect y="520" width="1200" height="230" fill="#0f172a"/>
-          <!-- Lighthouse -->
-          <polygon points="245,520 275,240 315,240 345,520" fill="#f8fafc"/>
-          <rect x="266" y="300" width="58" height="36" fill="#ef4444"/>
-          <rect x="256" y="390" width="78" height="38" fill="#ef4444"/>
-          <circle cx="295" cy="222" r="24" fill="#fde047"/>
-          <!-- Sailboat -->
-          <polygon points="820,610 920,610 900,645 840,645" fill="#38bdf8"/>
-          <polygon points="870,500 870,602 925,602" fill="#f8fafc"/>
-        </svg>`)
-      }
-    ];
+    document.getElementById("btnCopyLog").onclick = () => navigator.clipboard?.writeText(logBuf.join("\n"));
 
     /* ==================== STATE ==================== */
     const state = {
-      stimuli: [...BUILTIN_STIMULI],
-      simMode: false,
       forceCPU: window.innerWidth < 1024 || ("ontouchstart" in window),
+      hitRadiusPct: 0.18,
+      dwellMsRequired: 800,
       stream: null,
       faceLandmarker: null,
       cameraReady: false,
       aiReady: false,
       faceDetected: false,
       lastVideoTime: -1,
-      lastTimestampMs: 0,
-      frameLogCount: 0,
+      lastTs: 0,
       latestFeatures: null,
-      latestGaze: { x: window.innerWidth / 2, y: window.innerHeight / 2 },
       emaGaze: null,
-      pointer: { x: window.innerWidth / 2, y: window.innerHeight / 2 },
+      latestGaze: { x: 0, y: 0 },
       model: null,
       view: "setup",
-      showLiveDot: true,
       calPoints: [
         [0.12, 0.12], [0.50, 0.12], [0.88, 0.12],
         [0.12, 0.48], [0.50, 0.48], [0.88, 0.48],
@@ -498,245 +274,126 @@
       calIndex: 0,
       calSamples: [],
       calCapturing: false,
-      sessionSamples: [],
-      activeResultIdx: 0,
-      seqAbort: false
+      confirmTargets: [
+        { name: "Center",       x: 0.50, y: 0.46 },
+        { name: "Top-Left",     x: 0.18, y: 0.16 },
+        { name: "Top-Right",    x: 0.82, y: 0.16 },
+        { name: "Bottom-Right", x: 0.82, y: 0.72 },
+        { name: "Bottom-Left",  x: 0.18, y: 0.72 }
+      ],
+      confirmIndex: 0,
+      confirmStartMs: 0,
+      dwellAccumMs: 0,
+      lastFrameMs: 0,
+      confirmResults: []
     };
 
-    /* ==================== DOM REFS ==================== */
     const video = document.getElementById("webcam");
     const faceCanvas = document.getElementById("faceOverlay");
     const faceCtx = faceCanvas.getContext("2d");
     const cameraBox = document.getElementById("cameraBox");
     const setupCameraMount = document.getElementById("setupCameraMount");
     const gazeDot = document.getElementById("gazeDot");
+    const confCanvas = document.getElementById("confirmCanvas");
+    const confCtx = confCanvas.getContext("2d");
 
     setupCameraMount.appendChild(cameraBox);
     document.getElementById("chkForceCPU").checked = state.forceCPU;
 
-    log(`Boot: secureContext=${window.isSecureContext}, viewport=${window.innerWidth}x${window.innerHeight}, forceCPU=${state.forceCPU}`);
-
-    /* ==================== VIEWPORT & PAINTED IMAGE BOUNDS ==================== */
     function getViewport() {
       const vv = window.visualViewport;
-      return {
-        w: vv ? vv.width : window.innerWidth,
-        h: vv ? vv.height : window.innerHeight
-      };
+      return { w: vv ? vv.width : window.innerWidth, h: vv ? vv.height : window.innerHeight };
     }
 
-    function getPaintedImageRect(imgEl) {
-      const rect = imgEl.getBoundingClientRect();
-      const natW = imgEl.naturalWidth || 1200;
-      const natH = imgEl.naturalHeight || 750;
-      if (!rect.width || !rect.height) return rect;
-      const boxRatio = rect.width / rect.height;
-      const imgRatio = natW / natH;
-      let w, h, left, top;
-      if (imgRatio > boxRatio) {
-        w = rect.width;
-        h = rect.width / imgRatio;
-        left = rect.left;
-        top = rect.top + (rect.height - h) / 2;
-      } else {
-        h = rect.height;
-        w = rect.height * imgRatio;
-        top = rect.top;
-        left = rect.left + (rect.width - w) / 2;
-      }
-      return { left, top, width: w, height: h };
-    }
-
-    /* ==================== UI HELPERS ==================== */
     function setPill(id, text, tone) {
       const el = document.getElementById(id);
       el.textContent = text;
-      const map = {
-        off: "bg-slate-800 text-slate-400",
-        warn: "bg-amber-500/20 text-amber-300",
-        ok: "bg-emerald-500/20 text-emerald-300",
-        err: "bg-rose-500/20 text-rose-300"
-      };
-      el.className = `px-2 py-0.5 rounded-full ${map[tone] || map.off}`;
+      const map = { ok: "bg-emerald-500/20 text-emerald-300", warn: "bg-amber-500/20 text-amber-300", err: "bg-rose-500/20 text-rose-300" };
+      el.className = `px-2 py-0.5 rounded-full ${map[tone] || "bg-slate-800 text-slate-400"}`;
     }
-
-    function updateStartButton() {
-      const btn = document.getElementById("btnStartCalibration");
-      const ready = state.simMode || (state.cameraReady && state.aiReady);
-      btn.disabled = !ready;
-      btn.textContent = state.simMode ? "Start Simulation Session (Skip Calibration)" : "Start 9-Point Calibration";
-    }
-
-    function renderStimulusList() {
-      const wrap = document.getElementById("stimulusList");
-      wrap.innerHTML = "";
-      state.stimuli.forEach((s, i) => {
-        const card = document.createElement("div");
-        card.className = "rounded-lg overflow-hidden bg-slate-900 border border-slate-800 text-[10px]";
-        card.innerHTML = `<img src="${s.src}" class="w-full h-16 object-cover" /><div class="p-1.5 truncate text-slate-300">${s.title}</div>`;
-        wrap.appendChild(card);
-      });
-    }
-    renderStimulusList();
 
     function switchView(name) {
       state.view = name;
-      ["Setup", "Calibrate", "Verify", "Stimulus", "Results"].forEach(v => {
+      ["Setup", "Calibrate", "Confirm", "Results"].forEach(v => {
         document.getElementById("view" + v).classList.toggle("hidden", v.toLowerCase() !== name);
       });
-      if (name === "setup") {
+      if (name === "setup" || name === "results") {
         cameraBox.classList.remove("pip-docked");
         setupCameraMount.appendChild(cameraBox);
         gazeDot.style.display = "none";
-      } else if (name === "results") {
-        cameraBox.classList.remove("pip-docked");
-        setupCameraMount.appendChild(cameraBox);
-        gazeDot.style.display = "none";
-      } else if (!state.simMode) {
+      } else {
         document.body.appendChild(cameraBox);
         cameraBox.classList.add("pip-docked");
       }
     }
 
-    /* ==================== CAMERA & MEDIAPIPE INIT ==================== */
+    /* ==================== CAMERA + MEDIAPIPE ==================== */
     async function initCameraAndAI() {
-      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-        log("getUserMedia unavailable. Must run over HTTPS.", "ERROR");
-        setPill("pillCam", "Camera: HTTPS Required", "err");
-        return;
-      }
-
-      if (state.stream) {
-        state.stream.getTracks().forEach(t => t.stop());
-        state.stream = null;
-      }
-
-      const attempts = [
-        { label: "Ideal 640x480 Front", c: { video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false } },
-        { label: "Basic Front", c: { video: { facingMode: "user" }, audio: false } },
-        { label: "Any Camera", c: { video: true, audio: false } }
-      ];
-
+      if (state.stream) state.stream.getTracks().forEach(t => t.stop());
       setPill("pillCam", "Camera: Starting...", "warn");
+      const attempts = [
+        { video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false },
+        { video: { facingMode: "user" }, audio: false },
+        { video: true, audio: false }
+      ];
       let stream = null;
-      for (const a of attempts) {
-        try {
-          log(`Requesting camera (${a.label})...`);
-          stream = await navigator.mediaDevices.getUserMedia(a.c);
-          log(`Camera acquired (${a.label}).`, "SUCCESS");
-          break;
-        } catch (err) {
-          log(`Camera attempt failed (${a.label}): ${err.name}`, "WARN");
-        }
+      for (const c of attempts) {
+        try { stream = await navigator.mediaDevices.getUserMedia(c); break; } catch {}
       }
-
-      if (!stream) {
-        setPill("pillCam", "Camera: Denied/Error", "err");
-        return;
-      }
+      if (!stream) { setPill("pillCam", "Camera: Denied", "err"); return; }
 
       state.stream = stream;
       video.srcObject = stream;
       video.muted = true;
       video.playsInline = true;
-
-      await new Promise((res) => {
-        if (video.readyState >= 1) return res();
-        video.onloadedmetadata = () => res();
-      });
-
-      try {
-        await video.play();
-        log(`video.play() OK: ${video.videoWidth}x${video.videoHeight}`, "SUCCESS");
-      } catch (err) {
-        log(`video.play() error: ${err.message}`, "ERROR");
-        return;
-      }
-
+      await new Promise(r => { if (video.readyState >= 1) r(); else video.onloadedmetadata = r; });
+      await video.play();
       document.getElementById("cameraPrompt").classList.add("hidden");
       state.cameraReady = true;
       setPill("pillCam", "Camera: Live", "ok");
+      log(`Camera live: ${video.videoWidth}x${video.videoHeight}`, "SUCCESS");
 
-      // Load MediaPipe FaceLandmarker
       setPill("pillAI", "AI: Loading...", "warn");
       try {
-        log("Loading MediaPipe WASM...");
         const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
         const modelPath = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
-
-        const createLandmarker = (delegate) => FaceLandmarker.createFromOptions(vision, {
-          baseOptions: { modelAssetPath: modelPath, delegate },
-          runningMode: "VIDEO",
-          numFaces: 1
+        const make = (delegate) => FaceLandmarker.createFromOptions(vision, {
+          baseOptions: { modelAssetPath: modelPath, delegate }, runningMode: "VIDEO", numFaces: 1
         });
-
-        if (state.forceCPU) {
-          log("Initializing FaceLandmarker on CPU...");
-          state.faceLandmarker = await createLandmarker("CPU");
-          log("FaceLandmarker ready (CPU).", "SUCCESS");
-        } else {
-          try {
-            log("Initializing FaceLandmarker on GPU (8s timeout)...");
-            state.faceLandmarker = await Promise.race([
-              createLandmarker("GPU"),
-              new Promise((_, rej) => setTimeout(() => rej(new Error("GPU timeout")), 8000))
-            ]);
-            log("FaceLandmarker ready (GPU).", "SUCCESS");
-          } catch (gpuErr) {
-            log(`GPU failed (${gpuErr.message}), falling back to CPU...`, "WARN");
-            state.faceLandmarker = await createLandmarker("CPU");
-            log("FaceLandmarker ready (CPU fallback).", "SUCCESS");
-          }
-        }
-
+        state.faceLandmarker = state.forceCPU ? await make("CPU") : await make("GPU").catch(() => make("CPU"));
         state.aiReady = true;
         setPill("pillAI", "AI: Ready", "ok");
-        updateStartButton();
-        requestAnimationFrame(trackingLoop);
-      } catch (err) {
-        log(`MediaPipe init error: ${err.message}`, "ERROR");
-        setPill("pillAI", "AI: Failed", "err");
+        document.getElementById("btnStartCal").disabled = false;
+        log("FaceLandmarker ready.", "SUCCESS");
+        requestAnimationFrame(loop);
+      } catch (e) {
+        log(`AI init failed: ${e.message}`, "ERROR");
+        setPill("pillAI", "AI: Error", "err");
       }
     }
 
-    /* ==================== FEATURE EXTRACTION (11 LINEAR FEATURES) ==================== */
+    /* ==================== FEATURES & RIDGE REGRESSION ==================== */
     function extractFeatures(lm) {
-      const lOuter = lm[33], lInner = lm[133], lTop = lm[159], lBot = lm[145], lIris = lm[468];
-      const rInner = lm[362], rOuter = lm[263], rTop = lm[386], rBot = lm[374], rIris = lm[473];
-      const nose = lm[1], chin = lm[152], forehead = lm[10], lCheek = lm[234], rCheek = lm[454];
-
-      const lSpanX = Math.max(Math.abs(lInner.x - lOuter.x), 0.015);
-      const lSpanY = Math.max(Math.abs(lBot.y - lTop.y), 0.008);
-      const rSpanX = Math.max(Math.abs(rOuter.x - rInner.x), 0.015);
-      const rSpanY = Math.max(Math.abs(rBot.y - rTop.y), 0.008);
-
-      const lIx = (lIris.x - (lOuter.x + lInner.x) * 0.5) / lSpanX;
-      const lIy = (lIris.y - (lTop.y + lBot.y) * 0.5) / lSpanY;
-      const rIx = (rIris.x - (rInner.x + rOuter.x) * 0.5) / rSpanX;
-      const rIy = (rIris.y - (rTop.y + rBot.y) * 0.5) / rSpanY;
-
-      const faceW = Math.max(Math.abs(rCheek.x - lCheek.x), 0.05);
-      const faceH = Math.max(Math.abs(chin.y - forehead.y), 0.05);
-      const yaw = (nose.x - (lCheek.x + rCheek.x) * 0.5) / faceW;
-      const pitch = (nose.y - (forehead.y + chin.y) * 0.5) / faceH;
-
-      return [
-        lIx, lIy, rIx, rIy,
-        (lIx + rIx) * 0.5, (lIy + rIy) * 0.5,
-        yaw, pitch, faceW, nose.x, nose.y
-      ];
+      const lO = lm[33], lI = lm[133], lT = lm[159], lB = lm[145], lIr = lm[468];
+      const rI = lm[362], rO = lm[263], rT = lm[386], rB = lm[374], rIr = lm[473];
+      const nose = lm[1], chin = lm[152], fh = lm[10], lC = lm[234], rC = lm[454];
+      const lSx = Math.max(Math.abs(lI.x - lO.x), 0.015), lSy = Math.max(Math.abs(lB.y - lT.y), 0.008);
+      const rSx = Math.max(Math.abs(rO.x - rI.x), 0.015), rSy = Math.max(Math.abs(rB.y - rT.y), 0.008);
+      const lIx = (lIr.x - (lO.x + lI.x) * 0.5) / lSx, lIy = (lIr.y - (lT.y + lB.y) * 0.5) / lSy;
+      const rIx = (rIr.x - (rI.x + rO.x) * 0.5) / rSx, rIy = (rIr.y - (rT.y + rB.y) * 0.5) / rSy;
+      const fW = Math.max(Math.abs(rC.x - lC.x), 0.05), fH = Math.max(Math.abs(chin.y - fh.y), 0.05);
+      return [lIx, lIy, rIx, rIy, (lIx + rIx) * 0.5, (lIy + rIy) * 0.5,
+              (nose.x - (lC.x + rC.x) * 0.5) / fW, (nose.y - (fh.y + chin.y) * 0.5) / fH, fW, nose.x, nose.y];
     }
 
-    /* ==================== RIDGE REGRESSION WITH Z-SCORE STANDARDIZATION ==================== */
-    function solveLinearSystem(A, b) {
-      const n = b.length;
-      const M = A.map((row, i) => [...row, b[i]]);
+    function solveLin(A, b) {
+      const n = b.length, M = A.map((r, i) => [...r, b[i]]);
       for (let i = 0; i < n; i++) {
-        let maxR = i;
-        for (let k = i + 1; k < n; k++) if (Math.abs(M[k][i]) > Math.abs(M[maxR][i])) maxR = k;
-        [M[i], M[maxR]] = [M[maxR], M[i]];
-        const piv = M[i][i] || 1e-8;
-        for (let j = i; j <= n; j++) M[i][j] /= piv;
+        let m = i;
+        for (let k = i + 1; k < n; k++) if (Math.abs(M[k][i]) > Math.abs(M[m][i])) m = k;
+        [M[i], M[m]] = [M[m], M[i]];
+        const p = M[i][i] || 1e-8;
+        for (let j = i; j <= n; j++) M[i][j] /= p;
         for (let k = 0; k < n; k++) {
           if (k === i) continue;
           const f = M[k][i];
@@ -748,8 +405,7 @@
 
     function fitRidge(Xraw, y, lambda) {
       const N = Xraw.length, D = Xraw[0].length;
-      const mean = new Array(D).fill(0);
-      const std = new Array(D).fill(0);
+      const mean = Array(D).fill(0), std = Array(D).fill(0);
       for (let j = 0; j < D; j++) {
         for (let i = 0; i < N; i++) mean[j] += Xraw[i][j];
         mean[j] /= N;
@@ -757,88 +413,65 @@
         std[j] = Math.sqrt(std[j] / N);
         if (std[j] < 1e-5) std[j] = 1.0;
       }
-
-      const X = Xraw.map(row => [1, ...row.map((v, j) => (v - mean[j]) / std[j])]);
+      const X = Xraw.map(r => [1, ...r.map((v, j) => (v - mean[j]) / std[j])]);
       const P = D + 1;
-      const XtX = Array.from({ length: P }, () => new Array(P).fill(0));
-      const Xty = new Array(P).fill(0);
+      const XtX = Array.from({ length: P }, () => Array(P).fill(0)), Xty = Array(P).fill(0);
       for (let i = 0; i < N; i++) {
         for (let r = 0; r < P; r++) {
           Xty[r] += X[i][r] * y[i];
           for (let c = 0; c < P; c++) XtX[r][c] += X[i][r] * X[i][c];
         }
       }
-      for (let r = 1; r < P; r++) XtX[r][r] += lambda; // unregularized intercept
-      const w = solveLinearSystem(XtX, Xty);
-      return { w, mean, std };
+      for (let r = 1; r < P; r++) XtX[r][r] += lambda;
+      return { w: solveLin(XtX, Xty), mean, std };
     }
 
-    function predictRidge(m, feat) {
-      let out = m.w[0];
-      for (let j = 0; j < feat.length; j++) {
-        const z = Math.max(-4, Math.min(4, (feat[j] - m.mean[j]) / m.std[j]));
-        out += m.w[j + 1] * z;
-      }
-      return Number.isFinite(out) ? out : 0.5;
+    function predRidge(m, f) {
+      let o = m.w[0];
+      for (let j = 0; j < f.length; j++) o += m.w[j + 1] * Math.max(-4, Math.min(4, (f[j] - m.mean[j]) / m.std[j]));
+      return Number.isFinite(o) ? o : 0.5;
     }
 
-    function trainCalibrationModel(samples) {
-      const X = samples.map(s => s.f);
-      const yx = samples.map(s => s.tx);
-      const yy = samples.map(s => s.ty);
-      const mx = fitRidge(X, yx, 1.5);
-      const my = fitRidge(X, yy, 8.0); // stronger Y regularization prevents edge pinning
-
-      let errX = 0, errY = 0;
-      samples.forEach(s => {
-        errX += (predictRidge(mx, s.f) - s.tx) ** 2;
-        errY += (predictRidge(my, s.f) - s.ty) ** 2;
-      });
-      const rmseX = Math.sqrt(errX / samples.length);
-      const rmseY = Math.sqrt(errY / samples.length);
-      log(`Model trained (${samples.length} samples). RMSE X=${(rmseX*100).toFixed(1)}%, Y=${(rmseY*100).toFixed(1)}%`, "SUCCESS");
-      return { mx, my, rmseX, rmseY };
+    function trainModel() {
+      const X = state.calSamples.map(s => s.f);
+      state.model = {
+        mx: fitRidge(X, state.calSamples.map(s => s.tx), 1.5),
+        my: fitRidge(X, state.calSamples.map(s => s.ty), 8.0)
+      };
+      log(`Model fitted on ${state.calSamples.length} samples.`, "SUCCESS");
     }
 
-    /* ==================== TRACKING LOOP ==================== */
-    function trackingLoop() {
+    /* ==================== MAIN LOOP ==================== */
+    function loop(ts) {
+      const dt = state.lastFrameMs ? Math.min(100, ts - state.lastFrameMs) : 16;
+      state.lastFrameMs = ts;
+
       if (state.cameraReady && state.aiReady && video.readyState >= 2 && video.currentTime !== state.lastVideoTime) {
         state.lastVideoTime = video.currentTime;
-        const now = Math.max(performance.now(), state.lastTimestampMs + 1);
-        state.lastTimestampMs = now;
+        const now = Math.max(performance.now(), state.lastTs + 1);
+        state.lastTs = now;
         try {
           const res = state.faceLandmarker.detectForVideo(video, now);
-          if (state.frameLogCount < 3) {
-            state.frameLogCount++;
-            log(`Inference frame #${state.frameLogCount}: faces=${res.faceLandmarks?.length || 0}`);
-          }
-          if (res.faceLandmarks && res.faceLandmarks.length > 0) {
+          if (res.faceLandmarks?.length) {
             const lm = res.faceLandmarks[0];
             state.latestFeatures = extractFeatures(lm);
-            if (!state.faceDetected) {
-              state.faceDetected = true;
-              setPill("pillFace", "Face: Locked", "ok");
-            }
+            if (!state.faceDetected) { state.faceDetected = true; setPill("pillFace", "Face: Locked", "ok"); }
 
-            // Draw iris markers on preview
             if (state.view === "setup") {
-              faceCanvas.width = video.videoWidth;
-              faceCanvas.height = video.videoHeight;
+              faceCanvas.width = video.videoWidth; faceCanvas.height = video.videoHeight;
               faceCtx.clearRect(0, 0, faceCanvas.width, faceCanvas.height);
               faceCtx.fillStyle = "#38bdf8";
-              [468, 473].forEach(idx => {
-                const p = lm[idx];
+              [468, 473].forEach(i => {
                 faceCtx.beginPath();
-                faceCtx.arc(p.x * faceCanvas.width, p.y * faceCanvas.height, 4, 0, Math.PI * 2);
+                faceCtx.arc(lm[i].x * faceCanvas.width, lm[i].y * faceCanvas.height, 4, 0, Math.PI * 2);
                 faceCtx.fill();
               });
             }
 
-            // Predict gaze if calibrated
             if (state.model) {
               const vp = getViewport();
-              const nx = Math.max(-0.15, Math.min(1.15, predictRidge(state.model.mx, state.latestFeatures)));
-              const ny = Math.max(-0.15, Math.min(1.15, predictRidge(state.model.my, state.latestFeatures)));
+              const nx = Math.max(-0.1, Math.min(1.1, predRidge(state.model.mx, state.latestFeatures)));
+              const ny = Math.max(-0.1, Math.min(1.1, predRidge(state.model.my, state.latestFeatures)));
               const px = nx * vp.w, py = ny * vp.h;
               if (!state.emaGaze) state.emaGaze = { x: px, y: py };
               else {
@@ -848,56 +481,50 @@
               state.latestGaze = { ...state.emaGaze };
             }
           } else if (state.faceDetected) {
-            state.faceDetected = false;
-            setPill("pillFace", "Face: Lost", "warn");
+            state.faceDetected = false; setPill("pillFace", "Face: Lost", "warn");
           }
-        } catch (err) {
-          log(`detectForVideo error: ${err.message}`, "ERROR");
-        }
+        } catch {}
       }
 
-      // Update live gaze dot
-      const g = state.simMode ? state.pointer : state.latestGaze;
-      const showDot = (state.view === "verify") || (state.view === "stimulus" && state.showLiveDot);
-      if (showDot) {
+      if (state.view === "confirm") {
         gazeDot.style.display = "block";
-        gazeDot.style.left = `${g.x}px`;
-        gazeDot.style.top = `${g.y}px`;
-      } else {
-        gazeDot.style.display = "none";
+        gazeDot.style.left = `${state.latestGaze.x}px`;
+        gazeDot.style.top = `${state.latestGaze.y}px`;
+        stepConfirmationTest(dt);
       }
 
-      if (state.view === "verify") {
-        document.getElementById("verifyCoords").textContent = `Gaze: (${Math.round(g.x)}, ${Math.round(g.y)})`;
-      }
-
-      requestAnimationFrame(trackingLoop);
+      requestAnimationFrame(loop);
     }
 
-    /* ==================== CALIBRATION FLOW ==================== */
-    function positionCalDot() {
+    /* ==================== CALIBRATION ==================== */
+    function posCalDot() {
       const [tx, ty] = state.calPoints[state.calIndex];
       const dot = document.getElementById("calDot");
-      dot.style.left = `${tx * 100}%`;
-      dot.style.top = `${ty * 100}%`;
+      dot.style.left = `${tx * 100}%`; dot.style.top = `${ty * 100}%`;
       document.getElementById("calProgressText").textContent = `Point ${state.calIndex + 1} / ${state.calPoints.length}`;
       document.getElementById("calProgressBar").style.width = `${(state.calIndex / state.calPoints.length) * 100}%`;
     }
 
     function startCalibration() {
-      if (state.simMode) {
-        runImageSequence();
-        return;
-      }
-      state.calIndex = 0;
-      state.calSamples = [];
-      state.calCapturing = false;
-      state.emaGaze = null;
+      state.calIndex = 0; state.calSamples = []; state.emaGaze = null;
       switchView("calibrate");
       const inst = document.getElementById("calInstruction");
       inst.style.opacity = "1";
-      setTimeout(() => { if (state.view === "calibrate") inst.style.opacity = "0"; }, 2500);
-      positionCalDot();
+      setTimeout(() => { if (state.view === "calibrate") inst.style.opacity = "0"; }, 2200);
+      posCalDot();
+    }
+
+    async function captureBurst(tx, ty) {
+      const burst = [];
+      for (let i = 0; i < 12; i++) {
+        if (state.latestFeatures) burst.push([...state.latestFeatures]);
+        await new Promise(r => setTimeout(r, 26));
+      }
+      if (burst.length >= 4) {
+        const med = burst[0].map((_, j) => burst.map(b => b[j]).sort((a, b) => a - b)[Math.floor(burst.length / 2)]);
+        burst.sort((a, b) => a.reduce((s, v, j) => s + Math.abs(v - med[j]), 0) - b.reduce((s, v, j) => s + Math.abs(v - med[j]), 0));
+        burst.slice(0, Math.max(4, Math.floor(burst.length * 0.75))).forEach(f => state.calSamples.push({ f, tx, ty }));
+      }
     }
 
     document.getElementById("calDot").onclick = async () => {
@@ -905,346 +532,160 @@
       state.calCapturing = true;
       document.getElementById("calInstruction").style.opacity = "0";
       const [tx, ty] = state.calPoints[state.calIndex];
-      const burst = [];
-      for (let i = 0; i < 12; i++) {
-        if (state.latestFeatures) burst.push([...state.latestFeatures]);
-        await new Promise(r => setTimeout(r, 28));
-      }
-      // Simple median-distance outlier filter
-      if (burst.length >= 4) {
-        const med = burst[0].map((_, j) => {
-          const vals = burst.map(b => b[j]).sort((a, b) => a - b);
-          return vals[Math.floor(vals.length / 2)];
-        });
-        burst.sort((a, b) => {
-          const da = a.reduce((s, v, j) => s + Math.abs(v - med[j]), 0);
-          const db = b.reduce((s, v, j) => s + Math.abs(v - med[j]), 0);
-          return da - db;
-        });
-        burst.slice(0, Math.max(4, Math.floor(burst.length * 0.75))).forEach(f => {
-          state.calSamples.push({ f, tx, ty });
-        });
-      }
+      await captureBurst(tx, ty);
       state.calIndex++;
       state.calCapturing = false;
       if (state.calIndex >= state.calPoints.length) {
-        if (state.calSamples.length < 12) {
-          log("Too few face samples captured during calibration.", "ERROR");
-          switchView("setup");
-          return;
-        }
-        state.model = trainCalibrationModel(state.calSamples);
-        document.getElementById("verifyRmse").textContent =
-          `RMSE X:${(state.model.rmseX*100).toFixed(0)}% Y:${(state.model.rmseY*100).toFixed(0)}%`;
-        switchView("verify");
+        trainModel();
+        startConfirmationTest();
       } else {
-        positionCalDot();
+        posCalDot();
       }
     };
 
-    /* ==================== IMAGE SEQUENCER ==================== */
-    async function runImageSequence() {
-      if (document.getElementById("chkFullscreen").checked && document.documentElement.requestFullscreen) {
-        try { await document.documentElement.requestFullscreen(); } catch {}
-      }
-      state.showLiveDot = document.getElementById("chkLiveDot").checked;
-      document.getElementById("btnToggleLiveDot").textContent = `Gaze Dot: ${state.showLiveDot ? "ON" : "OFF"}`;
-      state.sessionSamples = [];
-      state.seqAbort = false;
-      switchView("stimulus");
-
-      const durMs = parseInt(document.getElementById("rngDuration").value, 10) * 1000;
-      const useFix = document.getElementById("chkFixation").checked;
-      const imgEl = document.getElementById("stimImg");
-      const fixEl = document.getElementById("fixationCross");
-      const titleEl = document.getElementById("stimTitle");
-      const timerEl = document.getElementById("stimTimer");
-
-      for (let idx = 0; idx < state.stimuli.length; idx++) {
-        if (state.seqAbort) break;
-        const stim = state.stimuli[idx];
-        if (useFix) {
-          fixEl.classList.remove("hidden");
-          titleEl.textContent = `Focus on center... (${idx + 1}/${state.stimuli.length})`;
-          timerEl.textContent = "1.5s";
-          await new Promise(r => setTimeout(r, 1500));
-          fixEl.classList.add("hidden");
-        }
-
-        imgEl.src = stim.src;
-        await new Promise(r => { if (imgEl.complete) r(); else imgEl.onload = r; });
-        titleEl.textContent = `${stim.title} (${idx + 1}/${state.stimuli.length})`;
-
-        const t0 = performance.now();
-        await new Promise(resolve => {
-          const iv = setInterval(() => {
-            const elapsed = performance.now() - t0;
-            const rem = Math.max(0, (durMs - elapsed) / 1000);
-            timerEl.textContent = `${rem.toFixed(1)}s`;
-
-            const g = state.simMode ? state.pointer : state.latestGaze;
-            const rect = getPaintedImageRect(imgEl);
-            if (rect.width > 0 && rect.height > 0) {
-              const rx = (g.x - rect.left) / rect.width;
-              const ry = (g.y - rect.top) / rect.height;
-              const inBounds = rx >= 0 && rx <= 1 && ry >= 0 && ry <= 1;
-              state.sessionSamples.push({
-                image_index: idx + 1,
-                image_title: stim.title,
-                timestamp_ms: Math.round(elapsed),
-                rel_x: Number(rx.toFixed(4)),
-                rel_y: Number(ry.toFixed(4)),
-                in_bounds: inBounds
-              });
-            }
-            if (elapsed >= durMs || state.seqAbort) {
-              clearInterval(iv);
-              resolve();
-            }
-          }, 33);
-        });
-      }
-
-      if (document.fullscreenElement) {
-        try { await document.exitFullscreen(); } catch {}
-      }
-      renderResultsDashboard();
+    /* ==================== CONFIRMATION TEST ==================== */
+    function startConfirmationTest() {
+      state.confirmIndex = 0;
+      state.confirmResults = [];
+      state.dwellAccumMs = 0;
+      state.confirmStartMs = performance.now();
+      switchView("confirm");
     }
 
-    /* ==================== HEATMAP & ANALYTICS ==================== */
-    function renderResultsDashboard() {
+    function recordTargetResult(confirmed) {
+      const vp = getViewport();
+      const t = state.confirmTargets[state.confirmIndex];
+      const tx = t.x * vp.w, ty = t.y * vp.h;
+      const errX = ((state.latestGaze.x - tx) / vp.w) * 100;
+      const errY = ((state.latestGaze.y - ty) / vp.h) * 100;
+      const elapsedSec = (performance.now() - state.confirmStartMs) / 1000;
+
+      state.confirmResults.push({ name: t.name, confirmed, errX, errY, elapsedSec });
+      log(`${t.name}: ${confirmed ? "CONFIRMED" : "SKIPPED"} (ΔX=${errX.toFixed(1)}%, ΔY=${errY.toFixed(1)}%)`, confirmed ? "SUCCESS" : "WARN");
+
+      state.confirmIndex++;
+      state.dwellAccumMs = 0;
+      state.confirmStartMs = performance.now();
+      if (state.confirmIndex >= state.confirmTargets.length) {
+        showResults();
+      }
+    }
+
+    function stepConfirmationTest(dt) {
+      const vp = getViewport();
+      if (confCanvas.width !== vp.w || confCanvas.height !== vp.h) {
+        confCanvas.width = vp.w; confCanvas.height = vp.h;
+      }
+      confCtx.clearRect(0, 0, vp.w, vp.h);
+
+      const t = state.confirmTargets[state.confirmIndex];
+      if (!t) return;
+      const tx = t.x * vp.w, ty = t.y * vp.h;
+      const gx = state.latestGaze.x, gy = state.latestGaze.y;
+      const hitRadiusPx = Math.min(vp.w, vp.h) * state.hitRadiusPct;
+      const dist = Math.hypot(gx - tx, gy - ty);
+      const inside = dist <= hitRadiusPx;
+
+      // Update dwell progress
+      if (inside) state.dwellAccumMs = Math.min(state.dwellMsRequired, state.dwellAccumMs + dt);
+      else state.dwellAccumMs = Math.max(0, state.dwellAccumMs - dt * 1.5);
+
+      const progress = state.dwellAccumMs / state.dwellMsRequired;
+
+      // 1. Dashed error vector from target to gaze dot
+      confCtx.save();
+      confCtx.setLineDash([6, 6]);
+      confCtx.strokeStyle = inside ? "rgba(52, 211, 153, 0.8)" : "rgba(251, 191, 36, 0.7)";
+      confCtx.lineWidth = 2;
+      confCtx.beginPath();
+      confCtx.moveTo(tx, ty);
+      confCtx.lineTo(gx, gy);
+      confCtx.stroke();
+      confCtx.restore();
+
+      // 2. Hit tolerance circle
+      confCtx.beginPath();
+      confCtx.arc(tx, ty, hitRadiusPx, 0, Math.PI * 2);
+      confCtx.fillStyle = inside ? "rgba(16, 185, 129, 0.14)" : "rgba(56, 189, 248, 0.06)";
+      confCtx.fill();
+      confCtx.strokeStyle = inside ? "#34d399" : "rgba(148, 163, 184, 0.45)";
+      confCtx.lineWidth = 2;
+      confCtx.stroke();
+
+      // 3. Dwell progress arc
+      if (progress > 0) {
+        confCtx.beginPath();
+        confCtx.arc(tx, ty, hitRadiusPx, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+        confCtx.strokeStyle = "#34d399";
+        confCtx.lineWidth = 5;
+        confCtx.stroke();
+      }
+
+      // 4. Center bullseye
+      confCtx.beginPath();
+      confCtx.arc(tx, ty, 7, 0, Math.PI * 2);
+      confCtx.fillStyle = inside ? "#34d399" : "#f59e0b";
+      confCtx.fill();
+      confCtx.beginPath();
+      confCtx.arc(tx, ty, 2.5, 0, Math.PI * 2);
+      confCtx.fillStyle = "#0b0f17";
+      confCtx.fill();
+
+      // HUD text
+      const dxPct = ((gx - tx) / vp.w * 100).toFixed(0);
+      const dyPct = ((gy - ty) / vp.h * 100).toFixed(0);
+      document.getElementById("confLabel").textContent = `Target ${state.confirmIndex + 1} / ${state.confirmTargets.length}: ${t.name}`;
+      document.getElementById("confErrLive").textContent = `ΔX: ${dxPct}%  ΔY: ${dyPct}%`;
+
+      if (progress >= 1) {
+        recordTargetResult(true);
+      }
+    }
+
+    function showResults() {
       switchView("results");
-      const total = state.sessionSamples.length;
-      const inB = state.sessionSamples.filter(s => s.in_bounds).length;
-      const durSec = (parseInt(document.getElementById("rngDuration").value, 10) * state.stimuli.length) || 1;
+      const n = state.confirmResults.length || 1;
+      const ok = state.confirmResults.filter(r => r.confirmed).length;
+      const avgX = state.confirmResults.reduce((s, r) => s + Math.abs(r.errX), 0) / n;
+      const avgY = state.confirmResults.reduce((s, r) => s + Math.abs(r.errY), 0) / n;
 
-      document.getElementById("kpiImages").textContent = state.stimuli.length;
-      document.getElementById("kpiSamples").textContent = total;
-      document.getElementById("kpiOnImage").textContent = total ? `${Math.round((inB / total) * 100)}%` : "0%";
-      document.getElementById("kpiHz").textContent = `${(total / durSec).toFixed(1)} Hz`;
+      document.getElementById("resConfirmed").textContent = `${ok} / ${state.confirmResults.length}`;
+      document.getElementById("resErrX").textContent = `${avgX.toFixed(1)}%`;
+      document.getElementById("resErrY").textContent = `${avgY.toFixed(1)}%`;
 
-      const tabs = document.getElementById("resultTabs");
-      tabs.innerHTML = "";
-      state.stimuli.forEach((s, i) => {
-        const b = document.createElement("button");
-        b.textContent = s.title;
-        b.className = "px-3 py-1.5 rounded-lg text-xs font-medium border transition";
-        b.onclick = () => { state.activeResultIdx = i; updateActiveResult(); };
-        tabs.appendChild(b);
+      const tbody = document.getElementById("resTableBody");
+      tbody.innerHTML = "";
+      state.confirmResults.forEach(r => {
+        tbody.innerHTML += `
+          <tr>
+            <td class="py-2 font-sans text-slate-200">${r.name}</td>
+            <td class="py-2 ${r.confirmed ? "text-emerald-400" : "text-amber-400"}">${r.confirmed ? "LOCKED" : "SKIPPED"}</td>
+            <td class="py-2 text-slate-300">${r.errX >= 0 ? "+" : ""}${r.errX.toFixed(1)}%</td>
+            <td class="py-2 text-slate-300">${r.errY >= 0 ? "+" : ""}${r.errY.toFixed(1)}%</td>
+            <td class="py-2 text-slate-400">${r.elapsedSec.toFixed(1)}s</td>
+          </tr>`;
       });
-      state.activeResultIdx = 0;
-      updateActiveResult();
     }
 
-    function updateActiveResult() {
-      const idx = state.activeResultIdx;
-      const stim = state.stimuli[idx];
-      document.getElementById("resImgTitle").textContent = stim.title;
-      [...document.getElementById("resultTabs").children].forEach((b, i) => {
-        b.className = i === idx
-          ? "px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 border border-sky-400"
-          : "px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-slate-300 border border-slate-800";
-      });
-
-      const clampOff = document.getElementById("chkClampOff").checked;
-      const raw = state.sessionSamples.filter(s => s.image_index === idx + 1);
-      const pts = raw
-        .filter(s => clampOff || s.in_bounds)
-        .map(s => ({
-          x: Math.max(0, Math.min(1, s.rel_x)),
-          y: Math.max(0, Math.min(1, s.rel_y)),
-          t: s.timestamp_ms
-        }));
-
-      const onPct = raw.length ? Math.round((pts.length / raw.length) * 100) : 0;
-      const dur = parseInt(document.getElementById("rngDuration").value, 10);
-      document.getElementById("statOnTime").textContent = `${((onPct / 100) * dur).toFixed(1)}s`;
-      document.getElementById("statOnPct").textContent = `${onPct}% of samples`;
-
-      // Quadrants
-      const q = { "Top-Left": 0, "Top-Right": 0, "Bottom-Left": 0, "Bottom-Right": 0 };
-      pts.forEach(p => {
-        const key = `${p.y < 0.5 ? "Top" : "Bottom"}-${p.x < 0.5 ? "Left" : "Right"}`;
-        q[key]++;
-      });
-      const qWrap = document.getElementById("quadrantBars");
-      qWrap.innerHTML = "";
-      Object.entries(q).forEach(([k, v]) => {
-        const pct = pts.length ? Math.round((v / pts.length) * 100) : 0;
-        qWrap.innerHTML += `
-          <div class="space-y-1">
-            <div class="flex justify-between text-slate-300"><span>${k}</span><span class="font-mono">${pct}%</span></div>
-            <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden"><div class="h-full bg-sky-400" style="width:${pct}%"></div></div>
-          </div>`;
-      });
-
-      // Simple fixation clustering
-      const fixations = [];
-      let cluster = [];
-      pts.forEach(p => {
-        if (!cluster.length) { cluster.push(p); return; }
-        const cx = cluster.reduce((a, b) => a + b.x, 0) / cluster.length;
-        const cy = cluster.reduce((a, b) => a + b.y, 0) / cluster.length;
-        if (Math.hypot(p.x - cx, p.y - cy) < 0.08) cluster.push(p);
-        else {
-          if (cluster.length >= 4) fixations.push({ x: cx, y: cy, count: cluster.length });
-          cluster = [p];
-        }
-      });
-      if (cluster.length >= 4) {
-        fixations.push({
-          x: cluster.reduce((a, b) => a + b.x, 0) / cluster.length,
-          y: cluster.reduce((a, b) => a + b.y, 0) / cluster.length,
-          count: cluster.length
-        });
-      }
-      document.getElementById("statFixCount").textContent = `${fixations.length} fixation clusters`;
-      document.getElementById("statFirstFix").textContent = fixations.length
-        ? `${fixations[0].y < 0.5 ? "Top" : "Bottom"}-${fixations[0].x < 0.5 ? "Left" : "Right"}`
-        : "None";
-
-      drawHeatmapCanvas(stim.src, pts, fixations);
-    }
-
-    function drawHeatmapCanvas(src, pts, fixations) {
-      const canvas = document.getElementById("heatmapCanvas");
-      const ctx = canvas.getContext("2d");
-      const img = new Image();
-      img.onload = () => {
-        const W = img.naturalWidth || 1200, H = img.naturalHeight || 750;
-        canvas.width = W;
-        canvas.height = H;
-        ctx.clearRect(0, 0, W, H);
-        ctx.drawImage(img, 0, 0, W, H);
-
-        if (document.getElementById("chkLayerHeat").checked && pts.length) {
-          const radius = parseInt(document.getElementById("rngRadius").value, 10) * (W / 800);
-          const opacity = parseInt(document.getElementById("rngOpacity").value, 10) / 100;
-          const off = document.createElement("canvas");
-          off.width = W; off.height = H;
-          const octx = off.getContext("2d");
-          pts.forEach(p => {
-            const x = p.x * W, y = p.y * H;
-            const g = octx.createRadialGradient(x, y, 0, x, y, radius);
-            g.addColorStop(0, "rgba(0,0,0,0.18)");
-            g.addColorStop(1, "rgba(0,0,0,0)");
-            octx.fillStyle = g;
-            octx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
-          });
-          const imgData = octx.getImageData(0, 0, W, H);
-          const d = imgData.data;
-          for (let i = 0; i < d.length; i += 4) {
-            const a = d[i + 3];
-            if (!a) continue;
-            const t = a / 255;
-            let r = 0, g = 0, b = 0;
-            if (t < 0.25) { b = 255; g = Math.round(t * 4 * 255); }
-            else if (t < 0.5) { g = 255; b = Math.round((1 - (t - 0.25) * 4) * 255); }
-            else if (t < 0.75) { g = 255; r = Math.round((t - 0.5) * 4 * 255); }
-            else { r = 255; g = Math.round((1 - (t - 0.75) * 4) * 255); }
-            d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = Math.round(a * opacity);
-          }
-          octx.putImageData(imgData, 0, 0);
-          ctx.drawImage(off, 0, 0);
-        }
-
-        if (document.getElementById("chkLayerScan").checked && fixations.length) {
-          ctx.strokeStyle = "rgba(255,255,255,0.8)";
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          fixations.forEach((f, i) => {
-            const x = f.x * W, y = f.y * H;
-            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-          });
-          ctx.stroke();
-          fixations.forEach((f, i) => {
-            const x = f.x * W, y = f.y * H;
-            ctx.fillStyle = "rgba(56,189,248,0.85)";
-            ctx.beginPath();
-            ctx.arc(x, y, Math.min(26, 10 + f.count * 0.6), 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = "#0f172a";
-            ctx.font = "bold 14px sans-serif";
-            ctx.textAlign = "center";
-            ctx.textBaseline = "middle";
-            ctx.fillText(String(i + 1), x, y);
-          });
-        }
-
-        if (document.getElementById("chkLayerRaw").checked) {
-          ctx.fillStyle = "rgba(255,255,255,0.75)";
-          pts.forEach(p => {
-            ctx.beginPath();
-            ctx.arc(p.x * W, p.y * H, 3, 0, Math.PI * 2);
-            ctx.fill();
-          });
-        }
-      };
-      img.src = src;
-    }
-
-    /* ==================== EVENT WIRING ==================== */
+    /* ==================== EVENTS ==================== */
     document.getElementById("btnEnableCam").onclick = initCameraAndAI;
-    document.getElementById("chkForceCPU").onchange = (e) => {
-      state.forceCPU = e.target.checked;
-      log(`Force CPU toggled: ${state.forceCPU}`);
-      if (state.cameraReady) initCameraAndAI();
+    document.getElementById("chkForceCPU").onchange = (e) => { state.forceCPU = e.target.checked; if (state.cameraReady) initCameraAndAI(); };
+    document.getElementById("rngHitRadius").oninput = (e) => {
+      state.hitRadiusPct = parseInt(e.target.value, 10) / 100;
+      document.getElementById("lblRadius").textContent = `${e.target.value}%`;
     };
-    document.getElementById("chkSimMode").onchange = (e) => {
-      state.simMode = e.target.checked;
-      document.getElementById("badgeMode").textContent = state.simMode ? "Simulation Mode" : "Camera Mode";
-      updateStartButton();
-    };
-    document.getElementById("rngDuration").oninput = (e) => {
-      document.getElementById("lblDuration").textContent = `${e.target.value}s`;
-    };
-    document.getElementById("fileImages").onchange = (e) => {
-      const files = [...e.target.files];
-      if (!files.length) return;
-      state.stimuli = files.map((f, i) => ({ title: `${i + 1}. ${f.name}`, src: URL.createObjectURL(f) }));
-      renderStimulusList();
-      log(`Loaded ${files.length} custom image(s).`, "SUCCESS");
-    };
-
-    document.getElementById("btnStartCalibration").onclick = startCalibration;
+    document.getElementById("btnStartCal").onclick = startCalibration;
     document.getElementById("btnCancelCal").onclick = () => switchView("setup");
-    document.getElementById("btnRecalibrate").onclick = startCalibration;
-    document.getElementById("btnBeginSequence").onclick = runImageSequence;
-    document.getElementById("btnNewSession").onclick = () => switchView("setup");
+    document.getElementById("btnSkipTarget").onclick = () => recordTargetResult(false);
+    document.getElementById("btnRestart").onclick = () => switchView("setup");
 
-    document.getElementById("btnToggleLiveDot").onclick = () => {
-      state.showLiveDot = !state.showLiveDot;
-      document.getElementById("btnToggleLiveDot").textContent = `Gaze Dot: ${state.showLiveDot ? "ON" : "OFF"}`;
+    // Live re-anchor: adds fresh samples for the current target and refits immediately
+    document.getElementById("btnAnchorPoint").onclick = async () => {
+      const t = state.confirmTargets[state.confirmIndex];
+      if (!t) return;
+      await captureBurst(t.x, t.y);
+      trainModel();
     };
-
-    ["chkLayerHeat", "chkLayerScan", "chkLayerRaw", "chkClampOff", "rngRadius", "rngOpacity"].forEach(id => {
-      document.getElementById(id).oninput = updateActiveResult;
-    });
-
-    document.getElementById("btnDownloadPNG").onclick = () => {
-      const a = document.createElement("a");
-      a.download = `heatmap-${state.activeResultIdx + 1}.png`;
-      a.href = document.getElementById("heatmapCanvas").toDataURL("image/png");
-      a.click();
-    };
-
-    document.getElementById("btnExportCSV").onclick = () => {
-      const header = "image_index,image_title,timestamp_ms,rel_x,rel_y,in_bounds\n";
-      const rows = state.sessionSamples.map(s =>
-        `${s.image_index},"${s.image_title.replace(/"/g, '""')}",${s.timestamp_ms},${s.rel_x},${s.rel_y},${s.in_bounds}`
-      ).join("\n");
-      const blob = new Blob([header + rows], { type: "text/csv" });
-      const a = document.createElement("a");
-      a.download = `gazetrack-session-${Date.now()}.csv`;
-      a.href = URL.createObjectURL(blob);
-      a.click();
-    };
-
-    // Pointer tracking for Simulation Mode
-    const setPtr = (x, y) => { state.pointer.x = x; state.pointer.y = y; };
-    window.addEventListener("mousemove", e => setPtr(e.clientX, e.clientY));
-    window.addEventListener("touchmove", e => { if (e.touches[0]) setPtr(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
-    window.addEventListener("touchstart", e => { if (e.touches[0]) setPtr(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
   </script>
 </body>
 </html>
