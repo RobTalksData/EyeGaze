@@ -1,0 +1,1661 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>GazeTrack Studio — Webcam Eye Tracking &amp; Heatmap Prototype</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          colors: {
+            surface: {
+              950: '#090b10',
+              900: '#0f131c',
+              800: '#161c29',
+              700: '#20293b',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: #090b10;
+      color: #f1f5f9;
+      font-family: 'Inter', system-ui, sans-serif;
+      overscroll-behavior: none;
+    }
+    /* Pulsing calibration target */
+    @keyframes pulseRing {
+      0% { transform: translate(-50%, -50%) scale(0.95); opacity: 0.9; }
+      70% { transform: translate(-50%, -50%) scale(1.65); opacity: 0; }
+      100% { transform: translate(-50%, -50%) scale(1.65); opacity: 0; }
+    }
+    .cal-pulse::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 100%;
+      height: 100%;
+      border-radius: 9999px;
+      border: 2px solid #38bdf8;
+      animation: pulseRing 1.4s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+      pointer-events: none;
+    }
+    /* Custom range slider */
+    input[type="range"] {
+      accent-color: #38bdf8;
+    }
+    /* Mirror webcam preview for natural UX */
+    .mirror-video {
+      transform: scaleX(-1);
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-surface-950 text-slate-100 selection:bg-sky-500/30">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed top-4 right-4 z-[100] flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+  <!-- Live Gaze Cursor Overlay (used in Calibration Test & optionally during Study) -->
+  <div id="live-gaze-dot" class="fixed z-[90] w-6 h-6 -ml-3 -mt-3 rounded-full border-2 border-sky-300 bg-sky-400/40 shadow-[0_0_16px_rgba(56,189,248,0.85)] pointer-events-none hidden transition-transform duration-75"></div>
+
+  <!-- Hidden Video Element for Tracking (moved or mirrored to preview) -->
+  <video id="webcam-video" playsinline autoplay muted class="hidden"></video>
+
+  <!-- ===================================================================== -->
+  <!-- VIEW 1: SETUP SCREEN                                                  -->
+  <!-- ===================================================================== -->
+  <main id="view-setup" class="max-w-6xl mx-auto px-4 py-6 sm:py-10">
+    <!-- Header -->
+    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
+      <div>
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-500/10 border border-sky-500/20 text-sky-400 text-xs font-medium mb-2">
+          <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span>
+          MediaPipe FaceLandmarker &bull; On-Device
+        </div>
+        <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-white">GazeTrack Studio</h1>
+        <p class="text-sm text-slate-400 mt-1">Rapid webcam eye-tracking prototype with timed image sequencing &amp; gaze heatmap analytics.</p>
+      </div>
+      <div class="flex items-center gap-3">
+        <label class="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-surface-800 border border-slate-700/70 cursor-pointer select-none hover:border-slate-600 transition">
+          <input id="toggle-sim-mode" type="checkbox" class="w-4 h-4 rounded accent-sky-400" />
+          <span class="text-xs sm:text-sm font-medium text-slate-200">Mouse/Touch Simulation</span>
+        </label>
+      </div>
+    </header>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- Left Column: Camera Preview & Study Settings -->
+      <section class="lg:col-span-5 flex flex-col gap-6">
+        <!-- Camera Card -->
+        <div class="bg-surface-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold text-slate-200">Tracking Sensor</h2>
+            <span id="tracker-status-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700">
+              <span id="tracker-status-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+              <span id="tracker-status-text">Initializing...</span>
+            </span>
+          </div>
+
+          <div class="relative w-full aspect-[4/3] bg-surface-950 rounded-xl overflow-hidden border border-slate-800 flex items-center justify-center">
+            <canvas id="preview-canvas" class="w-full h-full object-cover"></canvas>
+            <div id="sim-preview-overlay" class="hidden absolute inset-0 flex flex-col items-center justify-center bg-surface-950/90 text-center p-4">
+              <div class="w-12 h-12 rounded-2xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 mb-3">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5" /></svg>
+              </div>
+              <p class="text-sm font-medium text-white">Simulation Mode Active</p>
+              <p class="text-xs text-slate-400 mt-1 max-w-xs">Move your mouse or drag on touchscreens to simulate live gaze during calibration and viewing.</p>
+            </div>
+            <div id="cam-error-overlay" class="hidden absolute inset-0 flex flex-col items-center justify-center bg-surface-950/95 text-center p-5">
+              <p id="cam-error-msg" class="text-sm text-rose-300 font-medium mb-3">Camera unavailable or permission denied.</p>
+              <div class="flex gap-2">
+                <button id="btn-retry-cam" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-white transition">Retry Camera</button>
+                <button id="btn-enable-sim" class="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-xs font-semibold text-slate-950 transition">Use Simulation Mode</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Live Diagnostics -->
+          <div class="grid grid-cols-3 gap-2 mt-3 text-center">
+            <div class="bg-surface-950/80 border border-slate-800/80 rounded-xl py-2 px-2">
+              <div class="text-[11px] text-slate-400">FPS</div>
+              <div id="diag-fps" class="text-sm font-semibold text-slate-200">--</div>
+            </div>
+            <div class="bg-surface-950/80 border border-slate-800/80 rounded-xl py-2 px-2">
+              <div class="text-[11px] text-slate-400">Iris Lock</div>
+              <div id="diag-iris" class="text-sm font-semibold text-slate-200">--</div>
+            </div>
+            <div class="bg-surface-950/80 border border-slate-800/80 rounded-xl py-2 px-2">
+              <div class="text-[11px] text-slate-400">Blink</div>
+              <div id="diag-blink" class="text-sm font-semibold text-slate-200">--</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Settings Card -->
+        <div class="bg-surface-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl flex flex-col gap-4">
+          <h2 class="text-sm font-semibold text-slate-200">Session Settings</h2>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1.5">
+              <label for="setting-duration" class="text-slate-300 font-medium">Seconds per Image</label>
+              <span id="setting-duration-val" class="text-sky-400 font-semibold">10s</span>
+            </div>
+            <input id="setting-duration" type="range" min="3" max="30" value="10" class="w-full cursor-pointer" />
+            <div class="flex justify-between text-[11px] text-slate-500 mt-0.5">
+              <span>3s</span><span>10s (default)</span><span>30s</span>
+            </div>
+          </div>
+
+          <label class="flex items-center justify-between gap-3 py-1 cursor-pointer">
+            <span class="text-xs sm:text-sm text-slate-300">Hide live gaze dot during recording</span>
+            <input id="setting-hide-dot" type="checkbox" checked class="w-4 h-4 rounded accent-sky-400" />
+          </label>
+
+          <label class="flex items-center justify-between gap-3 py-1 cursor-pointer">
+            <span class="text-xs sm:text-sm text-slate-300">1.5s center fixation cross between images</span>
+            <input id="setting-fixation-cross" type="checkbox" checked class="w-4 h-4 rounded accent-sky-400" />
+          </label>
+
+          <button id="btn-start-calibration" class="mt-2 w-full py-3.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 active:scale-[0.99] text-slate-950 font-semibold text-sm shadow-lg shadow-sky-500/20 transition flex items-center justify-center gap-2">
+            <span>Start 9-Point Calibration</span>
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" /></svg>
+          </button>
+        </div>
+      </section>
+
+      <!-- Right Column: Stimulus Image Manager -->
+      <section class="lg:col-span-7 bg-surface-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-sm font-semibold text-slate-200">Stimulus Images (<span id="stim-count">3</span>)</h2>
+            <p class="text-xs text-slate-400 mt-0.5">Each image is shown in sequence for the configured duration.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <label class="px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 border border-slate-700 text-xs font-medium text-slate-200 cursor-pointer transition inline-flex items-center gap-1.5">
+              <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
+              <span>Upload Images</span>
+              <input id="input-upload-images" type="file" accept="image/png,image/jpeg,image/webp" multiple class="hidden" />
+            </label>
+            <button id="btn-reset-stimuli" class="px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 border border-slate-700 text-xs font-medium text-slate-300 transition">
+              Reset Defaults
+            </button>
+          </div>
+        </div>
+
+        <div id="stimuli-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-4 flex-1 content-start">
+          <!-- Populated dynamically -->
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- VIEW 2: 9-POINT CALIBRATION STAGE                                     -->
+  <!-- ===================================================================== -->
+  <section id="view-calibration" class="hidden fixed inset-0 z-50 bg-surface-950 select-none">
+    <!-- Top Instruction Bar -->
+    <div class="absolute top-4 left-1/2 -translate-x-1/2 z-10 w-[92%] max-w-lg bg-surface-900/90 backdrop-blur border border-slate-800 rounded-2xl px-4 py-3 text-center shadow-2xl">
+      <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+        <span class="font-semibold text-sky-400">9-Point Calibration</span>
+        <span id="cal-progress-text" class="font-mono text-slate-200">Point 1 / 9</span>
+      </div>
+      <p id="cal-instruction" class="text-xs sm:text-sm text-slate-200">
+        Keep your head steady, look directly at the pulsing dot, and <strong>click or tap</strong> it.
+      </p>
+      <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden mt-2.5">
+        <div id="cal-progress-bar" class="h-full bg-sky-400 transition-all duration-300" style="width: 0%"></div>
+      </div>
+    </div>
+
+    <!-- Cancel Button -->
+    <button id="btn-cancel-calibration" class="absolute top-4 right-4 z-20 px-3 py-1.5 rounded-xl bg-surface-800/80 hover:bg-surface-700 border border-slate-700 text-xs text-slate-300 transition">
+      Cancel
+    </button>
+
+    <!-- Calibration Target Dot -->
+    <button id="cal-target" aria-label="Calibration Target" class="cal-pulse absolute w-11 h-11 -ml-[22px] -mt-[22px] rounded-full bg-sky-500/25 border-2 border-sky-400 flex items-center justify-center cursor-pointer focus:outline-none transition-all duration-300">
+      <span id="cal-target-core" class="w-3.5 h-3.5 rounded-full bg-sky-400 shadow-[0_0_12px_#38bdf8] transition-transform"></span>
+    </button>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- VIEW 3: CALIBRATION TEST / VERIFICATION STAGE                         -->
+  <!-- ===================================================================== -->
+  <section id="view-cal-test" class="hidden fixed inset-0 z-50 bg-surface-950/95 flex flex-col items-center justify-center p-6 text-center select-none">
+    <div class="max-w-md w-full bg-surface-900 border border-slate-800 rounded-2xl p-6 shadow-2xl">
+      <div class="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center mx-auto mb-3">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>
+      </div>
+      <h2 class="text-xl font-bold text-white">Calibration Complete</h2>
+      <p class="text-sm text-slate-400 mt-2">
+        Look around the screen to verify the glowing blue gaze dot follows your eyes. If it feels off, recalibrate before starting.
+      </p>
+      <div class="grid grid-cols-2 gap-3 mt-6">
+        <button id="btn-recalibrate" class="py-3 px-4 rounded-xl bg-surface-800 hover:bg-surface-700 border border-slate-700 text-sm font-medium text-slate-200 transition">
+          Recalibrate
+        </button>
+        <button id="btn-begin-study" class="py-3 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-sm font-semibold text-slate-950 shadow-lg shadow-sky-500/20 transition">
+          Start Study
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- VIEW 4: IMAGE VIEWING STAGE                                           -->
+  <!-- ===================================================================== -->
+  <section id="view-study" class="hidden fixed inset-0 z-50 bg-black flex flex-col select-none">
+    <!-- Top HUD -->
+    <div class="w-full bg-surface-950/90 border-b border-slate-800/80 px-4 py-2.5 flex items-center justify-between gap-4 z-20">
+      <div class="flex items-center gap-3">
+        <span id="study-img-counter" class="text-xs sm:text-sm font-semibold text-slate-200">Image 1 of 3</span>
+        <span id="study-img-title" class="hidden sm:inline text-xs text-slate-400 truncate max-w-xs"></span>
+      </div>
+      <div class="flex items-center gap-3">
+        <span id="study-timer" class="font-mono text-sm font-semibold text-sky-400 tabular-nums">10.0s</span>
+        <button id="btn-abort-study" class="px-2.5 py-1 rounded-lg bg-surface-800 hover:bg-rose-500/20 hover:text-rose-300 border border-slate-700 text-xs text-slate-300 transition">
+          End
+        </button>
+      </div>
+    </div>
+    <!-- Thin Progress Bar -->
+    <div class="w-full h-1 bg-slate-900 z-20">
+      <div id="study-progress-bar" class="h-full bg-sky-400 transition-none" style="width: 0%"></div>
+    </div>
+
+    <!-- Main Image Viewport -->
+    <div class="relative flex-1 w-full h-full flex items-center justify-center p-2 sm:p-6 overflow-hidden">
+      <img id="study-stimulus-img" alt="Stimulus" class="max-w-full max-h-full object-contain rounded-lg shadow-2xl select-none pointer-events-none" />
+
+      <!-- 1.5s Center Fixation Cross Overlay -->
+      <div id="fixation-cross-overlay" class="hidden absolute inset-0 bg-surface-950 flex flex-col items-center justify-center z-30">
+        <div class="text-5xl sm:text-6xl font-light text-slate-200 leading-none">+</div>
+        <p class="text-xs text-slate-500 mt-4 tracking-wide uppercase">Focus on center</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- VIEW 5: RESULTS & HEATMAP BREAKDOWN DASHBOARD                         -->
+  <!-- ===================================================================== -->
+  <main id="view-results" class="hidden max-w-6xl mx-auto px-4 py-6 sm:py-10">
+    <!-- Top Header -->
+    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+      <div>
+        <h1 class="text-2xl sm:text-3xl font-bold text-white">Gaze Heatmap Breakdown</h1>
+        <p class="text-sm text-slate-400 mt-1">Post-session spatial attention analysis and fixation scanpaths.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2.5">
+        <button id="btn-export-csv" class="px-4 py-2.5 rounded-xl bg-surface-800 hover:bg-surface-700 border border-slate-700 text-xs sm:text-sm font-medium text-slate-200 transition inline-flex items-center gap-2">
+          <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+          Export Raw CSV
+        </button>
+        <button id="btn-new-session" class="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-xs sm:text-sm font-semibold text-slate-950 shadow-lg shadow-sky-500/20 transition">
+          Run New Session
+        </button>
+      </div>
+    </header>
+
+    <!-- Session Summary Strip -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
+      <div class="bg-surface-900 border border-slate-800 rounded-2xl p-4">
+        <div class="text-xs text-slate-400">Images Completed</div>
+        <div id="sum-images" class="text-2xl font-bold text-white mt-1">0</div>
+      </div>
+      <div class="bg-surface-900 border border-slate-800 rounded-2xl p-4">
+        <div class="text-xs text-slate-400">Total Valid Samples</div>
+        <div id="sum-samples" class="text-2xl font-bold text-white mt-1">0</div>
+      </div>
+      <div class="bg-surface-900 border border-slate-800 rounded-2xl p-4">
+        <div class="text-xs text-slate-400">On-Image Attention</div>
+        <div id="sum-attention" class="text-2xl font-bold text-emerald-400 mt-1">0%</div>
+      </div>
+      <div class="bg-surface-900 border border-slate-800 rounded-2xl p-4">
+        <div class="text-xs text-slate-400">Avg Sampling Rate</div>
+        <div id="sum-hz" class="text-2xl font-bold text-sky-400 mt-1">0 Hz</div>
+      </div>
+    </section>
+
+    <!-- Image Selector Tabs -->
+    <div id="results-tabs" class="flex items-center gap-2 overflow-x-auto pb-2 mb-4">
+      <!-- Populated dynamically -->
+    </div>
+
+    <!-- Active Image Visualization & Analytics -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- Canvas Column -->
+      <div class="lg:col-span-8 bg-surface-900 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col gap-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="active-result-title" class="text-sm sm:text-base font-semibold text-white">Stimulus 1</h2>
+          <button id="btn-download-png" class="px-3 py-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 border border-slate-700 text-xs font-medium text-sky-400 transition inline-flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
+            Download Heatmap PNG
+          </button>
+        </div>
+
+        <div class="relative w-full bg-surface-950 rounded-xl overflow-hidden border border-slate-800 flex items-center justify-center min-h-[260px]">
+          <canvas id="result-canvas" class="max-w-full max-h-[65vh] w-auto h-auto block"></canvas>
+        </div>
+
+        <!-- Visualization Controls -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-800/80">
+          <div class="flex flex-wrap items-center gap-4">
+            <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-300 cursor-pointer">
+              <input id="ctrl-show-heatmap" type="checkbox" checked class="w-4 h-4 rounded accent-sky-400" />
+              Heatmap
+            </label>
+            <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-300 cursor-pointer">
+              <input id="ctrl-show-scanpath" type="checkbox" class="w-4 h-4 rounded accent-sky-400" />
+              Scanpath
+            </label>
+            <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-300 cursor-pointer">
+              <input id="ctrl-show-raw" type="checkbox" class="w-4 h-4 rounded accent-sky-400" />
+              Raw Points
+            </label>
+          </div>
+          <div class="grid grid-cols-2 gap-4">
+            <div>
+              <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+                <span>Radius</span><span id="ctrl-radius-val">42px</span>
+              </div>
+              <input id="ctrl-radius" type="range" min="15" max="90" value="42" class="w-full" />
+            </div>
+            <div>
+              <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+                <span>Opacity</span><span id="ctrl-opacity-val">75%</span>
+              </div>
+              <input id="ctrl-opacity" type="range" min="20" max="100" value="75" class="w-full" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Per-Image Analytics Panel -->
+      <aside class="lg:col-span-4 bg-surface-900 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col gap-5">
+        <h3 class="text-sm font-semibold text-slate-200">Image Analytics</h3>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div class="bg-surface-950 border border-slate-800 rounded-xl p-3">
+            <div class="text-[11px] text-slate-400">On-Image Time</div>
+            <div id="stat-on-time" class="text-lg font-bold text-white mt-0.5">0.0s</div>
+            <div id="stat-on-pct" class="text-xs text-emerald-400">0% of samples</div>
+          </div>
+          <div class="bg-surface-950 border border-slate-800 rounded-xl p-3">
+            <div class="text-[11px] text-slate-400">First Fixation</div>
+            <div id="stat-first-quad" class="text-base font-bold text-sky-400 mt-1">--</div>
+            <div id="stat-fix-count" class="text-xs text-slate-400">0 clusters</div>
+          </div>
+        </div>
+
+        <!-- Quadrant Attention Breakdown -->
+        <div>
+          <h4 class="text-xs font-semibold text-slate-300 uppercase tracking-wider mb-3">Quadrant Attention</h4>
+          <div class="flex flex-col gap-3">
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <span class="text-slate-300">Top-Left</span>
+                <span id="quad-tl-val" class="font-mono text-slate-200">0%</span>
+              </div>
+              <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                <div id="quad-tl-bar" class="h-full bg-sky-400 rounded-full transition-all duration-300" style="width: 0%"></div>
+              </div>
+            </div>
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <span class="text-slate-300">Top-Right</span>
+                <span id="quad-tr-val" class="font-mono text-slate-200">0%</span>
+              </div>
+              <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                <div id="quad-tr-bar" class="h-full bg-indigo-400 rounded-full transition-all duration-300" style="width: 0%"></div>
+              </div>
+            </div>
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <span class="text-slate-300">Bottom-Left</span>
+                <span id="quad-bl-val" class="font-mono text-slate-200">0%</span>
+              </div>
+              <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                <div id="quad-bl-bar" class="h-full bg-amber-400 rounded-full transition-all duration-300" style="width: 0%"></div>
+              </div>
+            </div>
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <span class="text-slate-300">Bottom-Right</span>
+                <span id="quad-br-val" class="font-mono text-slate-200">0%</span>
+              </div>
+              <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                <div id="quad-br-bar" class="h-full bg-rose-400 rounded-full transition-all duration-300" style="width: 0%"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Heatmap Legend -->
+        <div class="mt-auto pt-4 border-t border-slate-800/80">
+          <div class="text-[11px] text-slate-400 mb-1.5">Attention Density</div>
+          <div class="h-2.5 w-full rounded-full" style="background: linear-gradient(90deg, rgba(0,0,255,0.6) 0%, #06b6d4 25%, #22c55e 50%, #eab308 75%, #ef4444 100%);"></div>
+          <div class="flex justify-between text-[10px] text-slate-500 mt-1">
+            <span>Low</span><span>Medium</span><span>High Focus</span>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- APPLICATION LOGIC (ES MODULE)                                         -->
+  <!-- ===================================================================== -->
+  <script type="module">
+    import { FilesetResolver, FaceLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm';
+
+    // =========================================================================
+    // 1. GLOBAL STATE
+    // =========================================================================
+    const state = {
+      view: 'setup', // 'setup' | 'calibration' | 'cal-test' | 'study' | 'results'
+      simMode: false,
+      cameraReady: false,
+      faceLandmarker: null,
+      videoStream: null,
+
+      // Tracking runtime
+      lastInferTime: 0,
+      fps: 0,
+      latestFeatures: null, // feature vector from MediaPipe or Simulation
+      faceDetected: false,
+      isBlinking: false,
+
+      // Pointer tracking for Simulation Mode
+      pointerNorm: { x: 0.5, y: 0.5 },
+
+      // Calibration & Regression
+      calPoints: [
+        { x: 0.10, y: 0.12 }, { x: 0.50, y: 0.12 }, { x: 0.90, y: 0.12 },
+        { x: 0.10, y: 0.50 }, { x: 0.50, y: 0.50 }, { x: 0.90, y: 0.50 },
+        { x: 0.10, y: 0.88 }, { x: 0.50, y: 0.88 }, { x: 0.90, y: 0.88 }
+      ],
+      calIndex: 0,
+      calSamples: [], // { features: number[], targetX: number, targetY: number }
+      isCapturingBurst: false,
+      modelX: null, // Ridge regression weights
+      modelY: null,
+
+      // Live smoothed gaze in normalized viewport [0, 1]
+      gazeEMA: { x: 0.5, y: 0.5, initialized: false },
+      emaAlpha: 0.25,
+
+      // Stimuli & Study Settings
+      stimuli: [], // { id, title, dataUrl, width, height }
+      durationSec: 10,
+      hideDotDuringStudy: true,
+      useFixationCross: true,
+
+      // Study Recording
+      studyIndex: 0,
+      studyActive: false,
+      studyPhase: 'idle', // 'fixation' | 'viewing'
+      studyPhaseStart: 0,
+      sessionData: [], // Array per image: { stimulus, durationMs, points: [{t, relX, relY, inBounds}] }
+      activeResultIdx: 0
+    };
+
+    // =========================================================================
+    // 2. DOM REFERENCES
+    // =========================================================================
+    const els = {
+      views: {
+        setup: document.getElementById('view-setup'),
+        calibration: document.getElementById('view-calibration'),
+        calTest: document.getElementById('view-cal-test'),
+        study: document.getElementById('view-study'),
+        results: document.getElementById('view-results')
+      },
+      toastContainer: document.getElementById('toast-container'),
+      liveGazeDot: document.getElementById('live-gaze-dot'),
+      video: document.getElementById('webcam-video'),
+      previewCanvas: document.getElementById('preview-canvas'),
+      simPreviewOverlay: document.getElementById('sim-preview-overlay'),
+      camErrorOverlay: document.getElementById('cam-error-overlay'),
+      camErrorMsg: document.getElementById('cam-error-msg'),
+      statusBadge: document.getElementById('tracker-status-badge'),
+      statusDot: document.getElementById('tracker-status-dot'),
+      statusText: document.getElementById('tracker-status-text'),
+      diagFps: document.getElementById('diag-fps'),
+      diagIris: document.getElementById('diag-iris'),
+      diagBlink: document.getElementById('diag-blink'),
+
+      toggleSimMode: document.getElementById('toggle-sim-mode'),
+      settingDuration: document.getElementById('setting-duration'),
+      settingDurationVal: document.getElementById('setting-duration-val'),
+      settingHideDot: document.getElementById('setting-hide-dot'),
+      settingFixationCross: document.getElementById('setting-fixation-cross'),
+
+      stimCount: document.getElementById('stim-count'),
+      stimGrid: document.getElementById('stimuli-grid'),
+      inputUpload: document.getElementById('input-upload-images'),
+
+      calTarget: document.getElementById('cal-target'),
+      calTargetCore: document.getElementById('cal-target-core'),
+      calProgressText: document.getElementById('cal-progress-text'),
+      calProgressBar: document.getElementById('cal-progress-bar'),
+      calInstruction: document.getElementById('cal-instruction'),
+
+      studyImgCounter: document.getElementById('study-img-counter'),
+      studyImgTitle: document.getElementById('study-img-title'),
+      studyTimer: document.getElementById('study-timer'),
+      studyProgressBar: document.getElementById('study-progress-bar'),
+      studyStimulusImg: document.getElementById('study-stimulus-img'),
+      fixationOverlay: document.getElementById('fixation-cross-overlay'),
+
+      sumImages: document.getElementById('sum-images'),
+      sumSamples: document.getElementById('sum-samples'),
+      sumAttention: document.getElementById('sum-attention'),
+      sumHz: document.getElementById('sum-hz'),
+      resultsTabs: document.getElementById('results-tabs'),
+      activeResultTitle: document.getElementById('active-result-title'),
+      resultCanvas: document.getElementById('result-canvas'),
+
+      ctrlShowHeatmap: document.getElementById('ctrl-show-heatmap'),
+      ctrlShowScanpath: document.getElementById('ctrl-show-scanpath'),
+      ctrlShowRaw: document.getElementById('ctrl-show-raw'),
+      ctrlRadius: document.getElementById('ctrl-radius'),
+      ctrlRadiusVal: document.getElementById('ctrl-radius-val'),
+      ctrlOpacity: document.getElementById('ctrl-opacity'),
+      ctrlOpacityVal: document.getElementById('ctrl-opacity-val'),
+
+      statOnTime: document.getElementById('stat-on-time'),
+      statOnPct: document.getElementById('stat-on-pct'),
+      statFirstQuad: document.getElementById('stat-first-quad'),
+      statFixCount: document.getElementById('stat-fix-count'),
+      quadTLVal: document.getElementById('quad-tl-val'),
+      quadTLBar: document.getElementById('quad-tl-bar'),
+      quadTRVal: document.getElementById('quad-tr-val'),
+      quadTRBar: document.getElementById('quad-tr-bar'),
+      quadBLVal: document.getElementById('quad-bl-val'),
+      quadBLBar: document.getElementById('quad-bl-bar'),
+      quadBRVal: document.getElementById('quad-br-val'),
+      quadBRBar: document.getElementById('quad-br-bar')
+    };
+
+    // =========================================================================
+    // 3. UTILITIES & TOASTS
+    // =========================================================================
+    function showToast(message, type = 'info') {
+      const colors = {
+        info: 'bg-surface-800 border-sky-500/40 text-slate-100',
+        success: 'bg-emerald-950/90 border-emerald-500/40 text-emerald-100',
+        error: 'bg-rose-950/90 border-rose-500/40 text-rose-100'
+      };
+      const el = document.createElement('div');
+      el.className = `px-4 py-2.5 rounded-xl border text-xs sm:text-sm shadow-xl backdrop-blur pointer-events-auto transition-all duration-300 ${colors[type] || colors.info}`;
+      el.textContent = message;
+      els.toastContainer.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(-6px)';
+        setTimeout(() => el.remove(), 300);
+      }, 3200);
+    }
+
+    function switchView(viewName) {
+      state.view = viewName;
+      Object.entries(els.views).forEach(([key, node]) => {
+        node.classList.toggle('hidden', key !== viewName);
+      });
+      // Control live gaze dot visibility
+      if (viewName === 'calTest') {
+        els.liveGazeDot.classList.remove('hidden');
+      } else if (viewName === 'study' && !state.hideDotDuringStudy) {
+        els.liveGazeDot.classList.remove('hidden');
+      } else {
+        els.liveGazeDot.classList.add('hidden');
+      }
+    }
+
+    function setStatus(text, colorClass) {
+      els.statusText.textContent = text;
+      els.statusDot.className = `w-2 h-2 rounded-full ${colorClass}`;
+    }
+
+    // =========================================================================
+    // 4. BUILT-IN HIGH-CONTRAST STIMULI GENERATOR (ZERO EXTERNAL URLs)
+    // =========================================================================
+    function generateBuiltInStimuli() {
+      const W = 1200, H = 750;
+      const makeCanvas = () => {
+        const c = document.createElement('canvas');
+        c.width = W; c.height = H;
+        return c;
+      };
+
+      // --- Stimulus 1: SaaS Landing Page Wireframe (Hero, CTA, Pricing) ---
+      const c1 = makeCanvas();
+      const ctx1 = c1.getContext('2d');
+      ctx1.fillStyle = '#0f172a';
+      ctx1.fillRect(0, 0, W, H);
+      // Nav bar
+      ctx1.fillStyle = '#1e293b';
+      ctx1.fillRect(0, 0, W, 68);
+      ctx1.fillStyle = '#38bdf8';
+      ctx1.font = 'bold 24px Inter, sans-serif';
+      ctx1.fillText('NOVA CLOUD', 48, 42);
+      ctx1.fillStyle = '#94a3b8';
+      ctx1.font = '16px Inter, sans-serif';
+      ['Features', 'Pricing', 'Docs', 'Sign In'].forEach((t, i) => ctx1.fillText(t, 760 + i * 100, 40));
+      // Hero section
+      ctx1.fillStyle = '#f8fafc';
+      ctx1.font = 'bold 54px Inter, sans-serif';
+      ctx1.fillText('Ship Faster with', 64, 180);
+      ctx1.fillStyle = '#38bdf8';
+      ctx1.fillText('Zero-Config AI', 64, 245);
+      ctx1.fillStyle = '#94a3b8';
+      ctx1.font = '20px Inter, sans-serif';
+      ctx1.fillText('Deploy global edge models in under 30 seconds with built-in telemetry.', 64, 295);
+      // Primary CTA Button
+      ctx1.fillStyle = '#38bdf8';
+      ctx1.beginPath(); ctx1.roundRect(64, 330, 220, 56, 12); ctx1.fill();
+      ctx1.fillStyle = '#0f172a';
+      ctx1.font = 'bold 18px Inter, sans-serif';
+      ctx1.fillText('Start Free Trial →', 96, 365);
+      // Hero Graphic Right
+      const grad1 = ctx1.createLinearGradient(700, 120, 1130, 400);
+      grad1.addColorStop(0, '#1e3a8a'); grad1.addColorStop(1, '#0ea5e9');
+      ctx1.fillStyle = grad1;
+      ctx1.beginPath(); ctx1.roundRect(720, 115, 420, 270, 20); ctx1.fill();
+      ctx1.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx1.font = 'bold 28px Inter, sans-serif';
+      ctx1.fillText('99.99% Uptime', 820, 240);
+      ctx1.font = '16px Inter, sans-serif';
+      ctx1.fillText('Global Edge Network Active', 825, 275);
+      // 3 Pricing Cards
+      const tiers = [
+        { name: 'Starter', price: '$0', accent: '#334155', y: 455 },
+        { name: 'Pro (Popular)', price: '$49', accent: '#38bdf8', y: 440 },
+        { name: 'Enterprise', price: '$199', accent: '#334155', y: 455 }
+      ];
+      tiers.forEach((tier, idx) => {
+        const x = 64 + idx * 365;
+        ctx1.fillStyle = '#1e293b';
+        ctx1.strokeStyle = tier.accent;
+        ctx1.lineWidth = idx === 1 ? 3 : 1.5;
+        ctx1.beginPath(); ctx1.roundRect(x, tier.y, 335, 240, 16); ctx1.fill(); ctx1.stroke();
+        ctx1.fillStyle = idx === 1 ? '#38bdf8' : '#cbd5e1';
+        ctx1.font = 'bold 20px Inter, sans-serif';
+        ctx1.fillText(tier.name, x + 28, tier.y + 48);
+        ctx1.fillStyle = '#ffffff';
+        ctx1.font = 'bold 44px Inter, sans-serif';
+        ctx1.fillText(tier.price, x + 28, tier.y + 115);
+        ctx1.fillStyle = '#94a3b8';
+        ctx1.font = '16px Inter, sans-serif';
+        ctx1.fillText('• Unlimited API requests', x + 28, tier.y + 165);
+        ctx1.fillText('• 24/7 Priority support', x + 28, tier.y + 195);
+      });
+
+      // --- Stimulus 2: E-Commerce Product Grid / Ad Creative ---
+      const c2 = makeCanvas();
+      const ctx2 = c2.getContext('2d');
+      ctx2.fillStyle = '#f8fafc';
+      ctx2.fillRect(0, 0, W, H);
+      // Promo Banner
+      ctx2.fillStyle = '#111827';
+      ctx2.fillRect(0, 0, W, 110);
+      ctx2.fillStyle = '#fbbf24';
+      ctx2.font = 'bold 34px Inter, sans-serif';
+      ctx2.fillText('SUMMER AUDIO SALE — UP TO 40% OFF', 56, 68);
+      ctx2.fillStyle = '#ef4444';
+      ctx2.beginPath(); ctx2.roundRect(960, 30, 180, 50, 25); ctx2.fill();
+      ctx2.fillStyle = '#ffffff';
+      ctx2.font = 'bold 18px Inter, sans-serif';
+      ctx2.fillText('SHOP NOW', 1002, 62);
+      // 6 Product Cards (3x2)
+      const products = [
+        { title: 'Studio Pro ANC', price: '$249', tag: 'BESTSELLER', col: '#0284c7' },
+        { title: 'AirPods Ultra', price: '$179', tag: 'NEW', col: '#7c3aed' },
+        { title: 'BassCube Mini', price: '$89', tag: '-30%', col: '#059669' },
+        { title: 'Hi-Fi DAC Amp', price: '$329', tag: 'LIMITED', col: '#d97706' },
+        { title: 'Sport Buds X', price: '$119', tag: 'SALE', col: '#e11d48' },
+        { title: 'Desk Mic Pro', price: '$149', tag: 'TOP RATED', col: '#4f46e5' }
+      ];
+      products.forEach((p, idx) => {
+        const colIdx = idx % 3;
+        const rowIdx = Math.floor(idx / 3);
+        const x = 56 + colIdx * 372;
+        const y = 148 + rowIdx * 285;
+        ctx2.fillStyle = '#ffffff';
+        ctx2.strokeStyle = '#e2e8f0';
+        ctx2.lineWidth = 2;
+        ctx2.beginPath(); ctx2.roundRect(x, y, 344, 255, 16); ctx2.fill(); ctx2.stroke();
+        // Product visual box
+        ctx2.fillStyle = p.col;
+        ctx2.beginPath(); ctx2.roundRect(x + 18, y + 18, 308, 135, 12); ctx2.fill();
+        // Abstract product icon circle
+        ctx2.fillStyle = 'rgba(255,255,255,0.22)';
+        ctx2.beginPath(); ctx2.arc(x + 172, y + 85, 42, 0, Math.PI * 2); ctx2.fill();
+        // Tag badge
+        ctx2.fillStyle = '#111827';
+        ctx2.beginPath(); ctx2.roundRect(x + 28, y + 28, 110, 28, 6); ctx2.fill();
+        ctx2.fillStyle = '#ffffff';
+        ctx2.font = 'bold 12px Inter, sans-serif';
+        ctx2.fillText(p.tag, x + 40, y + 46);
+        // Text
+        ctx2.fillStyle = '#0f172a';
+        ctx2.font = 'bold 22px Inter, sans-serif';
+        ctx2.fillText(p.title, x + 22, y + 190);
+        ctx2.fillStyle = '#0284c7';
+        ctx2.font = 'bold 24px Inter, sans-serif';
+        ctx2.fillText(p.price, x + 22, y + 228);
+      });
+
+      // --- Stimulus 3: Visual Scene / Focal Point Composition ---
+      const c3 = makeCanvas();
+      const ctx3 = c3.getContext('2d');
+      // Sky gradient
+      const sky = ctx3.createLinearGradient(0, 0, 0, H);
+      sky.addColorStop(0, '#0f172a');
+      sky.addColorStop(0.55, '#312e81');
+      sky.addColorStop(0.85, '#c026d3');
+      sky.addColorStop(1, '#f97316');
+      ctx3.fillStyle = sky;
+      ctx3.fillRect(0, 0, W, H);
+      // Glowing Sun (Focal Point 1 - Upper Right)
+      const sunGrad = ctx3.createRadialGradient(880, 230, 15, 880, 230, 140);
+      sunGrad.addColorStop(0, '#fef08a');
+      sunGrad.addColorStop(0.4, '#f59e0b');
+      sunGrad.addColorStop(1, 'rgba(245,158,11,0)');
+      ctx3.fillStyle = sunGrad;
+      ctx3.beginPath(); ctx3.arc(880, 230, 140, 0, Math.PI * 2); ctx3.fill();
+      // Distant Mountains
+      ctx3.fillStyle = '#1e1b4b';
+      ctx3.beginPath();
+      ctx3.moveTo(0, 560); ctx3.lineTo(240, 340); ctx3.lineTo(480, 510);
+      ctx3.lineTo(760, 310); ctx3.lineTo(1020, 480); ctx3.lineTo(1200, 390);
+      ctx3.lineTo(1200, 750); ctx3.lineTo(0, 750); ctx3.closePath(); ctx3.fill();
+      // Foreground Lake
+      ctx3.fillStyle = '#0f172a';
+      ctx3.fillRect(0, 540, W, 210);
+      // High-contrast Focal Lighthouse / Tower (Left-Center)
+      ctx3.fillStyle = '#f8fafc';
+      ctx3.beginPath(); ctx3.moveTo(250, 560); ctx3.lineTo(270, 290); ctx3.lineTo(310, 290); ctx3.lineTo(330, 560); ctx3.closePath(); ctx3.fill();
+      ctx3.fillStyle = '#ef4444';
+      ctx3.fillRect(263, 350, 54, 45);
+      ctx3.fillRect(256, 450, 68, 45);
+      ctx3.fillStyle = '#fde047';
+      ctx3.beginPath(); ctx3.arc(290, 275, 22, 0, Math.PI * 2); ctx3.fill();
+      // Sailboat (Bottom Right)
+      ctx3.fillStyle = '#ffffff';
+      ctx3.beginPath(); ctx3.moveTo(860, 610); ctx3.lineTo(860, 515); ctx3.lineTo(920, 610); ctx3.closePath(); ctx3.fill();
+      ctx3.fillStyle = '#38bdf8';
+      ctx3.beginPath(); ctx3.moveTo(835, 615); ctx3.lineTo(935, 615); ctx3.lineTo(915, 640); ctx3.lineTo(855, 640); ctx3.closePath(); ctx3.fill();
+
+      return [
+        { id: 'stim-1', title: 'Landing Page Wireframe', dataUrl: c1.toDataURL('image/png'), width: W, height: H },
+        { id: 'stim-2', title: 'E-Commerce Product Grid', dataUrl: c2.toDataURL('image/png'), width: W, height: H },
+        { id: 'stim-3', title: 'Visual Focal Scene', dataUrl: c3.toDataURL('image/png'), width: W, height: H }
+      ];
+    }
+
+    function renderStimuliGrid() {
+      els.stimCount.textContent = state.stimuli.length;
+      els.stimGrid.innerHTML = '';
+      state.stimuli.forEach((stim, index) => {
+        const card = document.createElement('div');
+        card.className = 'group relative bg-surface-950 border border-slate-800 rounded-xl overflow-hidden flex flex-col';
+        card.innerHTML = `
+          <div class="relative aspect-[16/10] bg-black overflow-hidden">
+            <img src="${stim.dataUrl}" alt="${stim.title}" class="w-full h-full object-cover" />
+            <span class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/70 text-[11px] font-mono text-sky-400">#${index + 1}</span>
+            <button data-remove-idx="${index}" class="absolute top-2 right-2 w-7 h-7 rounded-lg bg-black/70 hover:bg-rose-500 text-slate-300 hover:text-white flex items-center justify-center transition" title="Remove image">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+            </button>
+          </div>
+          <div class="px-3 py-2 flex items-center justify-between">
+            <span class="text-xs font-medium text-slate-200 truncate">${stim.title}</span>
+            <span class="text-[11px] text-slate-500">${state.durationSec}s</span>
+          </div>
+        `;
+        els.stimGrid.appendChild(card);
+      });
+
+      els.stimGrid.querySelectorAll('[data-remove-idx]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.getAttribute('data-remove-idx'));
+          if (state.stimuli.length <= 1) {
+            showToast('At least one stimulus image is required.', 'error');
+            return;
+          }
+          state.stimuli.splice(idx, 1);
+          renderStimuliGrid();
+        });
+      });
+    }
+
+    // =========================================================================
+    // 5. MEDIAPIPE FACELANDMARKER & WEBCAM ENGINE
+    // =========================================================================
+    async function initMediaPipeAndCamera() {
+      if (state.simMode) return;
+      els.camErrorOverlay.classList.add('hidden');
+      setStatus('Loading AI Model...', 'bg-amber-400 animate-pulse');
+
+      try {
+        if (!state.faceLandmarker) {
+          const filesetResolver = await FilesetResolver.forVisionTasks(
+            'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+          );
+          state.faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
+            baseOptions: {
+              modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
+              delegate: 'GPU'
+            },
+            outputFaceBlendshapes: true,
+            outputFacialTransformationMatrixes: true,
+            runningMode: 'VIDEO',
+            numFaces: 1
+          });
+        }
+
+        setStatus('Requesting Camera...', 'bg-amber-400 animate-pulse');
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: 'user',
+            width: { ideal: 640 },
+            height: { ideal: 480 }
+          },
+          audio: false
+        });
+
+        state.videoStream = stream;
+        els.video.srcObject = stream;
+        await els.video.play();
+        state.cameraReady = true;
+        setStatus('Camera Ready', 'bg-emerald-400');
+      } catch (err) {
+        console.error('MediaPipe/Camera init error:', err);
+        state.cameraReady = false;
+        setStatus('Camera Error', 'bg-rose-500');
+        els.camErrorMsg.textContent = err?.name === 'NotAllowedError'
+          ? 'Camera permission denied. Allow access or switch to Simulation Mode.'
+          : 'Could not initialize webcam/MediaPipe. You can test the full pipeline in Simulation Mode.';
+        els.camErrorOverlay.classList.remove('hidden');
+      }
+    }
+
+    /**
+     * Extract normalized iris + head-pose feature vector from MediaPipe landmarks.
+     * Left eye: corners 33, 133, top 159, bottom 145, iris 468
+     * Right eye: corners 362, 263, top 386, bottom 374, iris 473
+     */
+    function extractFeatures(result) {
+      const lm = result.faceLandmarks?.[0];
+      if (!lm || lm.length < 474) return null;
+
+      // Left eye normalized iris
+      const lOuter = lm[33], lInner = lm[133], lTop = lm[159], lBot = lm[145], lIris = lm[468];
+      const lWidth = Math.hypot(lInner.x - lOuter.x, lInner.y - lOuter.y) + 1e-6;
+      const lHeight = Math.hypot(lBot.x - lTop.x, lBot.y - lTop.y) + 1e-6;
+      const lx = (lIris.x - lOuter.x) / lWidth;
+      const ly = (lIris.y - lTop.y) / lHeight;
+
+      // Right eye normalized iris
+      const rInner = lm[362], rOuter = lm[263], rTop = lm[386], rBot = lm[374], rIris = lm[473];
+      const rWidth = Math.hypot(rOuter.x - rInner.x, rOuter.y - rInner.y) + 1e-6;
+      const rHeight = Math.hypot(rBot.x - rTop.x, rBot.y - rTop.y) + 1e-6;
+      const rx = (rIris.x - rInner.x) / rWidth;
+      const ry = (rIris.y - rTop.y) / rHeight;
+
+      // Head pose / position features
+      const nose = lm[1];
+      const iod = Math.hypot(rOuter.x - lOuter.x, rOuter.y - lOuter.y);
+
+      // Extract yaw/pitch from transformation matrix if available, else landmark proxy
+      let yaw = 0, pitch = 0;
+      const mat = result.facialTransformationMatrixes?.[0]?.data;
+      if (mat && mat.length >= 16) {
+        yaw = Math.atan2(mat[8], mat[10]);
+        pitch = Math.asin(Math.max(-1, Math.min(1, -mat[9])));
+      } else {
+        const eyeMidX = (lOuter.x + rOuter.x) * 0.5;
+        const eyeMidY = (lOuter.y + rOuter.y) * 0.5;
+        yaw = (nose.x - eyeMidX) / (iod + 1e-6);
+        pitch = (nose.y - eyeMidY) / (iod + 1e-6);
+      }
+
+      // Blink detection via blendshapes (fallback to eye aspect ratio)
+      let isBlinking = false;
+      const shapes = result.faceBlendshapes?.[0]?.categories;
+      if (shapes) {
+        const blinkL = shapes.find(c => c.categoryName === 'eyeBlinkLeft')?.score || 0;
+        const blinkR = shapes.find(c => c.categoryName === 'eyeBlinkRight')?.score || 0;
+        isBlinking = blinkL > 0.48 || blinkR > 0.48;
+      } else {
+        const earL = lHeight / lWidth;
+        const earR = rHeight / rWidth;
+        isBlinking = earL < 0.14 || earR < 0.14;
+      }
+
+      // Polynomial + head-pose feature vector (16 features including bias)
+      const features = [
+        1,
+        lx, ly, rx, ry,
+        lx * lx, ly * ly, rx * rx, ry * ry,
+        lx * ly, rx * ry,
+        nose.x, nose.y, iod, yaw, pitch
+      ];
+
+      return { features, isBlinking, lIris, rIris };
+    }
+
+    // =========================================================================
+    // 6. PURE-JS RIDGE REGRESSION (L2 REGULARIZATION + GAUSSIAN ELIMINATION)
+    // =========================================================================
+    function fitRidgeRegression(X, y, lambda = 0.01) {
+      const n = X.length;
+      const d = X[0].length;
+      // Compute A = X^T X + lambda * I (do not regularize bias term at index 0)
+      const A = Array.from({ length: d }, () => new Array(d).fill(0));
+      const b = new Array(d).fill(0);
+
+      for (let i = 0; i < n; i++) {
+        const xi = X[i];
+        const yi = y[i];
+        for (let r = 0; r < d; r++) {
+          b[r] += xi[r] * yi;
+          for (let c = 0; c < d; c++) {
+            A[r][c] += xi[r] * xi[c];
+          }
+        }
+      }
+      for (let r = 1; r < d; r++) {
+        A[r][r] += lambda;
+      }
+
+      // Solve A * w = b via Gaussian elimination with partial pivoting
+      const M = A.map((row, idx) => [...row, b[idx]]);
+      for (let col = 0; col < d; col++) {
+        // Pivot
+        let pivotRow = col;
+        for (let r = col + 1; r < d; r++) {
+          if (Math.abs(M[r][col]) > Math.abs(M[pivotRow][col])) pivotRow = r;
+        }
+        [M[col], M[pivotRow]] = [M[pivotRow], M[col]];
+
+        const pivotVal = M[col][col];
+        if (Math.abs(pivotVal) < 1e-10) continue;
+
+        for (let c = col; c <= d; c++) M[col][c] /= pivotVal;
+        for (let r = 0; r < d; r++) {
+          if (r === col) continue;
+          const factor = M[r][col];
+          for (let c = col; c <= d; c++) {
+            M[r][c] -= factor * M[col][c];
+          }
+        }
+      }
+      return M.map(row => row[d]);
+    }
+
+    function predictRidge(weights, features) {
+      let sum = 0;
+      for (let i = 0; i < weights.length; i++) {
+        sum += weights[i] * features[i];
+      }
+      return Math.max(0, Math.min(1, sum));
+    }
+
+    // =========================================================================
+    // 7. MAIN TRACKING & RENDERING LOOP (~25-30 FPS THROTTLED)
+    // =========================================================================
+    function trackingLoop(now) {
+      requestAnimationFrame(trackingLoop);
+
+      // Gate inference to ~30 FPS (33ms) for smooth performance & Android thermal safety
+      const dt = now - state.lastInferTime;
+      if (dt < 33) return;
+      state.fps = Math.round(1000 / Math.max(1, dt));
+      state.lastInferTime = now;
+
+      if (state.simMode) {
+        // Simulation Mode features derived directly from pointer
+        const px = state.pointerNorm.x;
+        const py = state.pointerNorm.y;
+        state.faceDetected = true;
+        state.isBlinking = false;
+        state.latestFeatures = [1, px, py, px, py, px * px, py * py, px * px, py * py, px * py, px * py, 0.5, 0.5, 0.2, 0, 0];
+        if (state.view === 'setup') {
+          els.diagFps.textContent = state.fps;
+          els.diagIris.textContent = 'SIM';
+          els.diagBlink.textContent = 'No';
+        }
+      } else if (state.cameraReady && state.faceLandmarker && els.video.readyState >= 2) {
+        const result = state.faceLandmarker.detectForVideo(els.video, now);
+        const extracted = extractFeatures(result);
+
+        if (extracted) {
+          state.faceDetected = true;
+          state.isBlinking = extracted.isBlinking;
+          state.latestFeatures = extracted.features;
+          if (state.view === 'setup') {
+            setStatus(extracted.isBlinking ? 'Blinking' : 'Iris Locked', extracted.isBlinking ? 'bg-amber-400' : 'bg-emerald-400');
+            els.diagFps.textContent = state.fps;
+            els.diagIris.textContent = 'Locked';
+            els.diagBlink.textContent = extracted.isBlinking ? 'Yes' : 'No';
+            drawPreviewCanvas(extracted.lIris, extracted.rIris);
+          }
+        } else {
+          state.faceDetected = false;
+          state.isBlinking = false;
+          state.latestFeatures = null;
+          if (state.view === 'setup') {
+            setStatus('No Face Detected', 'bg-amber-400');
+            els.diagFps.textContent = state.fps;
+            els.diagIris.textContent = 'Lost';
+            els.diagBlink.textContent = '--';
+            drawPreviewCanvas(null, null);
+          }
+        }
+      }
+
+      // Predict live gaze if calibrated
+      if (state.modelX && state.modelY && state.latestFeatures && !state.isBlinking) {
+        const rawX = predictRidge(state.modelX, state.latestFeatures);
+        const rawY = predictRidge(state.modelY, state.latestFeatures);
+
+        if (!state.gazeEMA.initialized) {
+          state.gazeEMA = { x: rawX, y: rawY, initialized: true };
+        } else {
+          state.gazeEMA.x += state.emaAlpha * (rawX - state.gazeEMA.x);
+          state.gazeEMA.y += state.emaAlpha * (rawY - state.gazeEMA.y);
+        }
+
+        // Update live gaze cursor position
+        if (state.view === 'calTest' || (state.view === 'study' && !state.hideDotDuringStudy)) {
+          els.liveGazeDot.style.transform = `translate(${state.gazeEMA.x * window.innerWidth}px, ${state.gazeEMA.y * window.innerHeight}px)`;
+        }
+
+        // Record gaze point during active image viewing
+        if (state.view === 'study' && state.studyActive && state.studyPhase === 'viewing') {
+          recordStudySample(now, state.gazeEMA.x * window.innerWidth, state.gazeEMA.y * window.innerHeight);
+        }
+      }
+
+      // Update study timer & phase transitions
+      if (state.view === 'study' && state.studyActive) {
+        tickStudy(now);
+      }
+    }
+
+    function drawPreviewCanvas(lIris, rIris) {
+      const canvas = els.previewCanvas;
+      const ctx = canvas.getContext('2d');
+      const vw = els.video.videoWidth || 640;
+      const vh = els.video.videoHeight || 480;
+      if (canvas.width !== vw || canvas.height !== vh) {
+        canvas.width = vw;
+        canvas.height = vh;
+      }
+      ctx.save();
+      ctx.scale(-1, 1);
+      ctx.drawImage(els.video, -vw, 0, vw, vh);
+      ctx.restore();
+
+      // Draw iris lock markers (mirrored X)
+      if (lIris && rIris) {
+        [lIris, rIris].forEach(pt => {
+          const x = (1 - pt.x) * vw;
+          const y = pt.y * vh;
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(x, y, 7, 0, Math.PI * 2);
+          ctx.stroke();
+        });
+      }
+    }
+
+    // =========================================================================
+    // 8. 9-POINT CALIBRATION WORKFLOW
+    // =========================================================================
+    function startCalibration() {
+      if (!state.simMode && !state.cameraReady) {
+        showToast('Camera not ready. Enable Simulation Mode or allow camera access.', 'error');
+        return;
+      }
+      if (state.stimuli.length === 0) {
+        showToast('Please add at least one stimulus image.', 'error');
+        return;
+      }
+      state.calIndex = 0;
+      state.calSamples = [];
+      state.modelX = null;
+      state.modelY = null;
+      state.gazeEMA.initialized = false;
+      state.isCapturingBurst = false;
+
+      switchView('calibration');
+      positionCalTarget();
+    }
+
+    function positionCalTarget() {
+      const pt = state.calPoints[state.calIndex];
+      els.calTarget.style.left = `${pt.x * 100}%`;
+      els.calTarget.style.top = `${pt.y * 100}%`;
+      els.calProgressText.textContent = `Point ${state.calIndex + 1} / ${state.calPoints.length}`;
+      els.calProgressBar.style.width = `${(state.calIndex / state.calPoints.length) * 100}%`;
+    }
+
+    async function handleCalTargetClick() {
+      if (state.isCapturingBurst) return;
+      if (!state.faceDetected || !state.latestFeatures) {
+        showToast('Face not detected! Center your face in the camera.', 'error');
+        return;
+      }
+
+      state.isCapturingBurst = true;
+      els.calTargetCore.classList.add('scale-150', 'bg-emerald-400');
+      els.calInstruction.textContent = 'Hold your gaze on the dot...';
+
+      const target = state.calPoints[state.calIndex];
+      const burstCount = 15;
+      const intervalMs = 34; // ~500ms total
+
+      let captured = 0;
+      for (let i = 0; i < burstCount; i++) {
+        if (state.latestFeatures && !state.isBlinking) {
+          state.calSamples.push({
+            features: [...state.latestFeatures],
+            targetX: target.x,
+            targetY: target.y
+          });
+          captured++;
+        }
+        await new Promise(r => setTimeout(r, intervalMs));
+      }
+
+      els.calTargetCore.classList.remove('scale-150', 'bg-emerald-400');
+      state.isCapturingBurst = false;
+
+      if (captured < 5) {
+        showToast('Too many blinks or lost tracking. Please tap the dot again.', 'error');
+        els.calInstruction.innerHTML = 'Keep your head steady, look directly at the pulsing dot, and <strong>click or tap</strong> it.';
+        return;
+      }
+
+      state.calIndex++;
+      if (state.calIndex < state.calPoints.length) {
+        els.calInstruction.innerHTML = 'Keep your head steady, look directly at the pulsing dot, and <strong>click or tap</strong> it.';
+        positionCalTarget();
+      } else {
+        // Fit Ridge Regression Models
+        const X = state.calSamples.map(s => s.features);
+        const yX = state.calSamples.map(s => s.targetX);
+        const yY = state.calSamples.map(s => s.targetY);
+        state.modelX = fitRidgeRegression(X, yX, 0.01);
+        state.modelY = fitRidgeRegression(X, yY, 0.01);
+        els.calProgressBar.style.width = '100%';
+        showToast(`Calibrated on ${state.calSamples.length} gaze samples.`, 'success');
+        switchView('calTest');
+      }
+    }
+
+    // =========================================================================
+    // 9. IMAGE VIEWING STAGE & RECORDING
+    // =========================================================================
+    function startStudy() {
+      state.studyIndex = 0;
+      state.sessionData = [];
+      state.studyActive = true;
+      switchView('study');
+      beginNextStimulus();
+    }
+
+    function beginNextStimulus() {
+      if (state.studyIndex >= state.stimuli.length) {
+        finishStudy();
+        return;
+      }
+      const stim = state.stimuli[state.studyIndex];
+      els.studyImgCounter.textContent = `Image ${state.studyIndex + 1} of ${state.stimuli.length}`;
+      els.studyImgTitle.textContent = stim.title;
+      els.studyStimulusImg.src = stim.dataUrl;
+
+      state.sessionData.push({
+        stimulus: stim,
+        durationMs: state.durationSec * 1000,
+        points: []
+      });
+
+      if (state.useFixationCross) {
+        state.studyPhase = 'fixation';
+        state.studyPhaseStart = performance.now();
+        els.fixationOverlay.classList.remove('hidden');
+        els.studyTimer.textContent = 'Focus';
+        els.studyProgressBar.style.width = '0%';
+      } else {
+        enterViewingPhase();
+      }
+    }
+
+    function enterViewingPhase() {
+      state.studyPhase = 'viewing';
+      state.studyPhaseStart = performance.now();
+      els.fixationOverlay.classList.add('hidden');
+    }
+
+    function tickStudy(now) {
+      const elapsed = now - state.studyPhaseStart;
+      if (state.studyPhase === 'fixation') {
+        if (elapsed >= 1500) {
+          enterViewingPhase();
+        }
+      } else if (state.studyPhase === 'viewing') {
+        const totalMs = state.durationSec * 1000;
+        const remaining = Math.max(0, totalMs - elapsed);
+        els.studyTimer.textContent = `${(remaining / 1000).toFixed(1)}s`;
+        els.studyProgressBar.style.width = `${Math.min(100, (elapsed / totalMs) * 100)}%`;
+
+        if (elapsed >= totalMs) {
+          state.studyIndex++;
+          beginNextStimulus();
+        }
+      }
+    }
+
+    function recordStudySample(now, screenX, screenY) {
+      const rect = els.studyStimulusImg.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      const relX = (screenX - rect.left) / rect.width;
+      const relY = (screenY - rect.top) / rect.height;
+      const inBounds = relX >= 0 && relX <= 1 && relY >= 0 && relY <= 1;
+
+      const currentRecord = state.sessionData[state.studyIndex];
+      if (currentRecord) {
+        currentRecord.points.push({
+          t: Math.round(now - state.studyPhaseStart),
+          relX,
+          relY,
+          inBounds
+        });
+      }
+    }
+
+    function finishStudy() {
+      state.studyActive = false;
+      state.studyPhase = 'idle';
+      state.activeResultIdx = 0;
+      switchView('results');
+      renderResultsDashboard();
+    }
+
+    // =========================================================================
+    // 10. RESULTS DASHBOARD, GAUSSIAN HEATMAP & SCANPATH RENDERER
+    // =========================================================================
+    // Precompute 256-entry vibrant Jet/Inferno color LUT (Blue -> Cyan -> Green -> Yellow -> Red)
+    const COLOR_LUT = (() => {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 1;
+      const ctx = c.getContext('2d');
+      const g = ctx.createLinearGradient(0, 0, 256, 0);
+      g.addColorStop(0.00, 'rgba(0, 0, 255, 0)');
+      g.addColorStop(0.15, 'rgba(0, 100, 255, 0.55)');
+      g.addColorStop(0.35, 'rgba(6, 182, 212, 0.78)');
+      g.addColorStop(0.55, 'rgba(34, 197, 94, 0.88)');
+      g.addColorStop(0.78, 'rgba(234, 179, 8, 0.95)');
+      g.addColorStop(1.00, 'rgba(239, 68, 68, 1.0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 256, 1);
+      return ctx.getImageData(0, 0, 256, 1).data;
+    })();
+
+    function clusterFixations(points, distThresh = 0.08, minPoints = 3) {
+      const inPts = points.filter(p => p.inBounds);
+      const clusters = [];
+      let current = null;
+
+      for (const p of inPts) {
+        if (!current) {
+          current = { sumX: p.relX, sumY: p.relY, count: 1, cx: p.relX, cy: p.relY };
+        } else {
+          const d = Math.hypot(p.relX - current.cx, p.relY - current.cy);
+          if (d <= distThresh) {
+            current.sumX += p.relX;
+            current.sumY += p.relY;
+            current.count++;
+            current.cx = current.sumX / current.count;
+            current.cy = current.sumY / current.count;
+          } else {
+            if (current.count >= minPoints) clusters.push(current);
+            current = { sumX: p.relX, sumY: p.relY, count: 1, cx: p.relX, cy: p.relY };
+          }
+        }
+      }
+      if (current && current.count >= minPoints) clusters.push(current);
+      return clusters;
+    }
+
+    function getQuadrantName(x, y) {
+      if (y < 0.5) return x < 0.5 ? 'Top-Left' : 'Top-Right';
+      return x < 0.5 ? 'Bottom-Left' : 'Bottom-Right';
+    }
+
+    function renderResultsDashboard() {
+      const completed = state.sessionData.length;
+      let totalSamples = 0, totalInBounds = 0, totalDurSec = 0;
+
+      state.sessionData.forEach(d => {
+        totalSamples += d.points.length;
+        totalInBounds += d.points.filter(p => p.inBounds).length;
+        totalDurSec += d.durationMs / 1000;
+      });
+
+      els.sumImages.textContent = completed;
+      els.sumSamples.textContent = totalSamples.toLocaleString();
+      els.sumAttention.textContent = totalSamples > 0 ? `${Math.round((totalInBounds / totalSamples) * 100)}%` : '0%';
+      els.sumHz.textContent = totalDurSec > 0 ? `${(totalSamples / totalDurSec).toFixed(1)} Hz` : '0 Hz';
+
+      // Render Tabs
+      els.resultsTabs.innerHTML = '';
+      state.sessionData.forEach((d, idx) => {
+        const btn = document.createElement('button');
+        const active = idx === state.activeResultIdx;
+        btn.className = `px-4 py-2 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap transition border ${
+          active
+            ? 'bg-sky-500/15 border-sky-400 text-sky-300'
+            : 'bg-surface-900 border-slate-800 text-slate-400 hover:text-slate-200'
+        }`;
+        btn.textContent = `${idx + 1}. ${d.stimulus.title}`;
+        btn.addEventListener('click', () => {
+          state.activeResultIdx = idx;
+          renderResultsDashboard();
+        });
+        els.resultsTabs.appendChild(btn);
+      });
+
+      renderActiveResultCanvas();
+    }
+
+    function renderActiveResultCanvas() {
+      const record = state.sessionData[state.activeResultIdx];
+      if (!record) return;
+
+      els.activeResultTitle.textContent = `${state.activeResultIdx + 1}. ${record.stimulus.title}`;
+
+      const pts = record.points;
+      const inPts = pts.filter(p => p.inBounds);
+      const onRatio = pts.length > 0 ? inPts.length / pts.length : 0;
+      const onTimeSec = (record.durationMs / 1000) * onRatio;
+
+      els.statOnTime.textContent = `${onTimeSec.toFixed(1)}s`;
+      els.statOnPct.textContent = `${Math.round(onRatio * 100)}% of samples`;
+
+      // Quadrant breakdown
+      const quads = { tl: 0, tr: 0, bl: 0, br: 0 };
+      inPts.forEach(p => {
+        if (p.relY < 0.5) {
+          if (p.relX < 0.5) quads.tl++; else quads.tr++;
+        } else {
+          if (p.relX < 0.5) quads.bl++; else quads.br++;
+        }
+      });
+      const denom = Math.max(1, inPts.length);
+      const pct = v => `${Math.round((v / denom) * 100)}%`;
+      els.quadTLVal.textContent = pct(quads.tl); els.quadTLBar.style.width = pct(quads.tl);
+      els.quadTRVal.textContent = pct(quads.tr); els.quadTRBar.style.width = pct(quads.tr);
+      els.quadBLVal.textContent = pct(quads.bl); els.quadBLBar.style.width = pct(quads.bl);
+      els.quadBRVal.textContent = pct(quads.br); els.quadBRBar.style.width = pct(quads.br);
+
+      const clusters = clusterFixations(pts);
+      els.statFixCount.textContent = `${clusters.length} fixation clusters`;
+      els.statFirstQuad.textContent = clusters.length > 0
+        ? getQuadrantName(clusters[0].cx, clusters[0].cy)
+        : (inPts.length > 0 ? getQuadrantName(inPts[0].relX, inPts[0].relY) : 'None');
+
+      // Load image and composite layers
+      const img = new Image();
+      img.onload = () => {
+        const canvas = els.resultCanvas;
+        const W = img.naturalWidth || 1200;
+        const H = img.naturalHeight || 750;
+        canvas.width = W;
+        canvas.height = H;
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, W, H);
+        ctx.drawImage(img, 0, 0, W, H);
+
+        // 1. Gaussian Heatmap Layer
+        if (els.ctrlShowHeatmap.checked && inPts.length > 0) {
+          const radius = Number(els.ctrlRadius.value) * (W / 1000);
+          const opacity = Number(els.ctrlOpacity.value) / 100;
+
+          const heatCanvas = document.createElement('canvas');
+          heatCanvas.width = W;
+          heatCanvas.height = H;
+          const hCtx = heatCanvas.getContext('2d');
+
+          // Accumulate radial alpha gradients
+          const alphaPerPoint = Math.max(0.06, Math.min(0.28, 12 / Math.sqrt(inPts.length)));
+          for (const p of inPts) {
+            const x = p.relX * W;
+            const y = p.relY * H;
+            const grad = hCtx.createRadialGradient(x, y, 0, x, y, radius);
+            grad.addColorStop(0, `rgba(0,0,0,${alphaPerPoint})`);
+            grad.addColorStop(1, 'rgba(0,0,0,0)');
+            hCtx.fillStyle = grad;
+            hCtx.beginPath();
+            hCtx.arc(x, y, radius, 0, Math.PI * 2);
+            hCtx.fill();
+          }
+
+          // Map alpha channel through color LUT
+          const imgData = hCtx.getImageData(0, 0, W, H);
+          const data = imgData.data;
+          for (let i = 0; i < data.length; i += 4) {
+            const a = data[i + 3];
+            if (a > 4) {
+              const lutIdx = a * 4;
+              data[i]     = COLOR_LUT[lutIdx];
+              data[i + 1] = COLOR_LUT[lutIdx + 1];
+              data[i + 2] = COLOR_LUT[lutIdx + 2];
+              data[i + 3] = Math.round(COLOR_LUT[lutIdx + 3] * opacity);
+            } else {
+              data[i + 3] = 0;
+            }
+          }
+          hCtx.putImageData(imgData, 0, 0);
+          ctx.drawImage(heatCanvas, 0, 0);
+        }
+
+        // 2. Raw Gaze Points Layer
+        if (els.ctrlShowRaw.checked && inPts.length > 0) {
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.75)';
+          for (const p of inPts) {
+            ctx.beginPath();
+            ctx.arc(p.relX * W, p.relY * H, Math.max(2.5, W * 0.003), 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // 3. Scanpath Layer (Fixation Clusters + Numbered Sequence)
+        if (els.ctrlShowScanpath.checked && clusters.length > 0) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+          ctx.lineWidth = Math.max(2, W * 0.0025);
+          ctx.beginPath();
+          clusters.forEach((c, idx) => {
+            const x = c.cx * W, y = c.cy * H;
+            if (idx === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+
+          clusters.forEach((c, idx) => {
+            const x = c.cx * W, y = c.cy * H;
+            const r = Math.max(14, Math.min(34, 12 + Math.sqrt(c.count) * 4)) * (W / 1200);
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = Math.max(2, W * 0.0025);
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = `bold ${Math.round(r * 0.95)}px Inter, sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(String(idx + 1), x, y + 1);
+          });
+          ctx.restore();
+        }
+      };
+      img.src = record.stimulus.dataUrl;
+    }
+
+    // =========================================================================
+    // 11. EXPORT ACTIONS (PNG & CSV)
+    // =========================================================================
+    function downloadHeatmapPNG() {
+      const record = state.sessionData[state.activeResultIdx];
+      if (!record) return;
+      const link = document.createElement('a');
+      link.download = `gaze-heatmap-${state.activeResultIdx + 1}-${record.stimulus.title.toLowerCase().replace(/\s+/g, '-')}.png`;
+      link.href = els.resultCanvas.toDataURL('image/png');
+      link.click();
+    }
+
+    function exportRawCSV() {
+      const rows = [['image_index', 'image_title', 'timestamp_ms', 'rel_x', 'rel_y', 'in_bounds']];
+      state.sessionData.forEach((d, idx) => {
+        d.points.forEach(p => {
+          rows.push([
+            idx + 1,
+            `"${d.stimulus.title.replace(/"/g, '""')}"`,
+            p.t,
+            p.relX.toFixed(4),
+            p.relY.toFixed(4),
+            p.inBounds ? 'true' : 'false'
+          ]);
+        });
+      });
+      const csvContent = rows.map(r => r.join(',')).join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `gazetrack-session-${Date.now()}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+      showToast('Exported raw gaze CSV.', 'success');
+    }
+
+    // =========================================================================
+    // 12. EVENT LISTENERS & INITIALIZATION
+    // =========================================================================
+    function setSimMode(enabled) {
+      state.simMode = enabled;
+      els.toggleSimMode.checked = enabled;
+      els.simPreviewOverlay.classList.toggle('hidden', !enabled);
+      if (enabled) {
+        els.camErrorOverlay.classList.add('hidden');
+        setStatus('Simulation Mode', 'bg-sky-400');
+      } else {
+        initMediaPipeAndCamera();
+      }
+    }
+
+    // Pointer listeners for Simulation Mode (desktop + mobile touch)
+    window.addEventListener('pointermove', e => {
+      state.pointerNorm.x = Math.max(0, Math.min(1, e.clientX / window.innerWidth));
+      state.pointerNorm.y = Math.max(0, Math.min(1, e.clientY / window.innerHeight));
+    }, { passive: true });
+    window.addEventListener('pointerdown', e => {
+      state.pointerNorm.x = Math.max(0, Math.min(1, e.clientX / window.innerWidth));
+      state.pointerNorm.y = Math.max(0, Math.min(1, e.clientY / window.innerHeight));
+    }, { passive: true });
+
+    // Setup controls
+    els.toggleSimMode.addEventListener('change', e => setSimMode(e.target.checked));
+    document.getElementById('btn-retry-cam').addEventListener('click', () => initMediaPipeAndCamera());
+    document.getElementById('btn-enable-sim').addEventListener('click', () => setSimMode(true));
+
+    els.settingDuration.addEventListener('input', e => {
+      state.durationSec = Number(e.target.value);
+      els.settingDurationVal.textContent = `${state.durationSec}s`;
+      renderStimuliGrid();
+    });
+    els.settingHideDot.addEventListener('change', e => { state.hideDotDuringStudy = e.target.checked; });
+    els.settingFixationCross.addEventListener('change', e => { state.useFixationCross = e.target.checked; });
+
+    // Image Upload
+    els.inputUpload.addEventListener('change', async e => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      for (const file of files) {
+        const dataUrl = await new Promise(resolve => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.readAsDataURL(file);
+        });
+        state.stimuli.push({
+          id: `custom-${Date.now()}-${Math.random()}`,
+          title: file.name.replace(/\.[^/.]+$/, ''),
+          dataUrl
+        });
+      }
+      e.target.value = '';
+      renderStimuliGrid();
+      showToast(`Added ${files.length} image(s).`, 'success');
+    });
+
+    document.getElementById('btn-reset-stimuli').addEventListener('click', () => {
+      state.stimuli = generateBuiltInStimuli();
+      renderStimuliGrid();
+      showToast('Restored default stimuli.', 'info');
+    });
+
+    // Workflow Navigation
+    document.getElementById('btn-start-calibration').addEventListener('click', startCalibration);
+    document.getElementById('btn-cancel-calibration').addEventListener('click', () => switchView('setup'));
+    els.calTarget.addEventListener('click', handleCalTargetClick);
+    document.getElementById('btn-recalibrate').addEventListener('click', startCalibration);
+    document.getElementById('btn-begin-study').addEventListener('click', startStudy);
+    document.getElementById('btn-abort-study').addEventListener('click', finishStudy);
+
+    // Results Controls
+    [els.ctrlShowHeatmap, els.ctrlShowScanpath, els.ctrlShowRaw].forEach(el => {
+      el.addEventListener('change', renderActiveResultCanvas);
+    });
+    els.ctrlRadius.addEventListener('input', e => {
+      els.ctrlRadiusVal.textContent = `${e.target.value}px`;
+      renderActiveResultCanvas();
+    });
+    els.ctrlOpacity.addEventListener('input', e => {
+      els.ctrlOpacityVal.textContent = `${e.target.value}%`;
+      renderActiveResultCanvas();
+    });
+    document.getElementById('btn-download-png').addEventListener('click', downloadHeatmapPNG);
+    document.getElementById('btn-export-csv').addEventListener('click', exportRawCSV);
+    document.getElementById('btn-new-session').addEventListener('click', () => switchView('setup'));
+
+    // Bootstrap
+    state.stimuli = generateBuiltInStimuli();
+    renderStimuliGrid();
+    initMediaPipeAndCamera();
+    requestAnimationFrame(trackingLoop);
+  </script>
+</body>
+</html>
